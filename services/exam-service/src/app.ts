@@ -2,7 +2,9 @@ import {bucket,storage,sha,reconcileDemo} from './cards'
 import express, {type ErrorRequestHandler} from 'express'
 import { z } from 'zod'
 import { createApp } from '@parikshahub/shared'
-import { db, demo, trigger } from './db'
+import {randomUUID,timingSafeEqual} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import { db, demo, trigger, seed } from './db'
 
 export const app=createApp('exam-service',()=>db.$queryRaw`SELECT 1`)
 export const disconnect=()=>db.$disconnect()
@@ -17,6 +19,17 @@ api.get('/verify/:token',async(req,res)=>{
     JOIN "Examination" e ON e.active=d.run JOIN "AllocationRun" a ON a.id=d.run
     WHERE d.token=${token} AND d.invalidated IS NULL AND c.state<>'INVALIDATED' AND a.state='COMPLETED'` as unknown[]
   res.status(card?200:404).json({valid:!!card})
+})
+api.post('/internal/scan-roster',express.json({limit:'48kb'}),async(req,res)=>{
+  const token=Buffer.from(req.get('authorization')??'')
+  const secret=Buffer.from('Bearer '+readFileSync('/app/scan-key/key','utf8'))
+  if(token.length!==secret.length||!timingSafeEqual(token,secret))return res.sendStatus(403)
+  const {exam,run,take,ids}=z.object({ids:z.array(uuid).min(1).max(500).optional(),exam:z.string().min(1).max(80),run:uuid,take:z.number().int().min(1).max(500)}).strict().parse(req.body)
+  const a=await db.allocationRun.findFirst({where:{id:run,exam,state:'COMPLETED',owner:{active:run}}})
+  if(!a)return res.sendStatus(409)
+  const rows=await db.decision.findMany({where:{run,attempt:a.attempt,slot:{not:null},candidate:ids?{in:ids}:undefined},
+    orderBy:{candidate:'asc'},take,select:{candidate:true,slot:true}})
+  res.json(rows.map(r=>({candidate:r.candidate,shift:r.slot!%10})))
 })
 api.use(async(req,res,next)=>{
   res.set('Cache-Control','no-store')
@@ -82,6 +95,18 @@ api.get('/mine/card/download',async(_,res)=>{
   res.set('X-Content-Type-Options','nosniff').attachment('ParikshaHub-v'+card.version+'.pdf').type('application/pdf').send(bytes)
 })
 
+// Reviewer-only fixture. Use the normal allocation worker without producing demo cards.
+api.post('/admin/scan-fixtures',async(req,res)=>{
+  const {count}=z.object({count:z.number().int().min(2).max(500)}).strict().parse(req.body)
+  const exam='synthetic-scan-'+randomUUID()
+  await seed(exam)
+  await db.eligible.createMany({data:Array.from({length:count},(_,i)=>({
+    exam,candidate:randomUUID(),application:randomUUID(),version:1,submitted:new Date(0),
+    qualified:new Date(1),preferences:[1+i%30,1+(i+1)%30,1+(i+2)%30],ground:false,scribe:false,stage:'PAID'
+  }))})
+  const run=await trigger(exam,randomUUID(),res.get('x-correlation-id')!)
+  res.status(202).json({exam,run:run.id})
+})
 const root='/admin/:exam'
 api.get(root+'/cards',async(req,res)=>{
   const [c]=await db.$queryRaw`SELECT a.version,c.run,c.state,c.expected,c.ready,c.failed,

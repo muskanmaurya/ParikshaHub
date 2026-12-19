@@ -46,3 +46,12 @@ for (const role of ['card-read','card-write','card-auth']) {
   if (!new RegExp('PolicyName:\\s*'+role).test(mc('admin','user','info','local',role)))
     mc('admin','policy','attach','local',role,'--user',role)
 }
+for(const file of ['/app/scan-key/key','/app/scan-store/key',...Array.from({length:30},(_,i)=>'/app/scan-hubs/hub-'+(i+1))]){
+  if(!existsSync(file))writeFileSync(file,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})
+}
+policy.Statement[0].Resource=['arn:aws:s3:::answer-sheets/v1/*']
+writeFileSync('/tmp/scans.json',JSON.stringify(policy))
+mc('admin','policy','create','local','scan-store','/tmp/scans.json')
+mc('admin','user','add','local','scan-store',readFileSync('/app/scan-store/key','utf8'))
+if(!/PolicyName:\s*scan-store/.test(mc('admin','user','info','local','scan-store')))
+  mc('admin','policy','attach','local','scan-store','--user','scan-store')

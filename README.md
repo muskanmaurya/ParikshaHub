@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 6.** Local applications, fee reconciliation, deterministic allocation and recoverable PDF admit cards. See docs/solution.md for measured scenario results.
+**Step 7.** Local applications, fee reconciliation, deterministic allocation, recoverable admit cards and resumable scan ingestion. See docs/solution.md for measured scenario results.
 
 ## Local startup
 
@@ -12,7 +12,7 @@ From the repository root with Docker and Compose v2 or newer running Linux conta
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation and card workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation, card and ingestion workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -166,3 +166,19 @@ docker compose up -d --no-deps --scale card-worker=1 card-worker
 ```
 
 Scaling affects normal campaigns. The failure runner owns its four isolated workers. Normal operation uses CARD_CONCURRENCY=2 slots per replica, CARD_BATCH=8 cards per job (1–16), and CARD_PREFETCH=1 for RabbitMQ completion events.
+
+
+## Step 7 · Scanning hubs
+
+Start the stack with `docker compose up --build -d`. After the services become healthy, open the reviewer dashboard and select **Start demo and interrupt**. A fresh isolated exam uses the regular allocation worker. Five of ten synthetic PNGs are submitted. Choose **Resume hub 1** and watch accepted and readable counts. **Replay twice from hub 2** should add 20 duplicate submissions without increasing accepted sheets. **Test conflict** submits a changed manifest for the same ID. The latest fixture reference is retained locally across refreshes. No hub credential enters the browser.
+
+```powershell
+docker compose run --rm scan-tests
+docker compose run --rm scenario7
+docker compose up -d --no-deps --scale ingestion-worker=2 ingestion-worker
+docker compose logs --tail 30 ingestion-worker
+docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers
+docker compose up -d --no-deps --scale ingestion-worker=1 ingestion-worker
+```
+
+The runner uses 100 synthetic sheets. It cuts a real request after 50 accepted sheets and reopens the same batch with fresh hub client state. It then uploads every image twice as another hub and probes two conflicts. See docs/solution.md for the test scale and design assumptions. The reviewer UI simulates the break at a sheet boundary. No scoring is performed.

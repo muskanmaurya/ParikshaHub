@@ -93,3 +93,15 @@ Both allocation payloads contain exam, run UUID and integer version. The complet
 The existing exam.allocation.completed.v1 binding feeds ph.exam.completed.v1. The card worker checks the producer, event type and run identifier, then locks the demo examination and resolves its current completed allocation. The inbox record and campaign creation commit together before acknowledgement. Old, inactive and benchmark completions have no generation effect. Startup also reconciles the demo pointer. Broker retries and dead letters follow the shared consumer policy above.
 
 No new PII-bearing event or per-card broker message is required. The campaign is the durable handoff to the exam-owned PostgreSQL job queue. Run and part identify a bounded candidate range. The run correlation ID accompanies processing logs. Each free demo slot checks the URGENT lane before requesting bulk work. Reviewer redrive uses this lane. Already running work cannot be preempted. Ordinary failed processing returns to the delayed bulk queue after 2, 4 or 8 seconds. A fourth failure parks the job in FAILED with CardFailure history. A lost worker leaves a 30-second lease. A successful claim after repeated expirations enforces the attempt ceiling before rendering. Redrive resets attempts and retains failure history. Future photo reissues can use the urgent lane but require a new immutable revision and source contract.
+
+
+## Scan ingestion v1
+
+Evaluation-service declares both durable quorum bindings on ph.events before serving requests. Both events use a fresh event UUID, correlation ID from the first accepted upload, producer evaluation-service, sheet UUID as aggregate ID, and payload {sheet, exam, run, shift}. Images, candidate names, raw answers and credentials stay out of the broker.
+
+| Routing key | Event type | Aggregate version | Queue and transaction |
+|---|---|---:|---|
+| scan.sheet.stored.v1 | scan.sheet.stored | 1 | ph.evaluation.ingest.v1. First logical sheet insert, receipt, audit, counter and outbox commit together. |
+| scan.sheet.ready.v1 | scan.sheet.ready | 2 | ph.evaluation.scoring.v1. Fenced recognition, answers, audit and outbox commit together. Future subscriber only. |
+
+The ingestion consumer records its inbox entry and activates STORED → QUEUED atomically. Acknowledgement follows commit. The standard delayed retry queues and DLQ protect the broker handoff. SQL workers independently claim due rows with SKIP LOCKED. Unreadable sheets enter REVIEW without a ready event. Transient read failures back off approximately 2, 4 and 8 seconds with jitter before FAILED. A 30-second expired lease can be reclaimed with a fresh fence. First acceptance under another batch ID links a new receipt to the original sheet. No duplicate stored or ready event is issued. Future scoring must enforce its own unique sheet and key-version effect and attendance checks.

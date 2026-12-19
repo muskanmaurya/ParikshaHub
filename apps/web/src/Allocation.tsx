@@ -1,3 +1,4 @@
+import {ScanPanel} from './ScanPanel'
 import {useState,useEffect} from 'react'
 
 type Placement={state:string;centre?:number;district?:number;shift?:number;seat?:number;version?:number}
@@ -83,6 +84,7 @@ export function AllocationDashboard(){
         </section>}
       </article>
       <Campaign/>
+      <ScanPanel/>
       <h2>Centre utilization</h2>
       <div className="capacity"><table><thead><tr><th>Centre</th><th>District</th><th>Assigned</th><th>Capacity</th></tr></thead>
       <tbody>{data.centres.map(c=><tr key={c.code}><td>{c.code}</td><td>{c.district}</td>

@@ -90,7 +90,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-demo-storage}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-demo-local-only}
-    volumes: [photo-access:/app/photo-access, card-read:/app/card-read, card-write:/app/card-write, card-auth:/app/card-auth]
+    volumes: [photo-access:/app/photo-access, card-read:/app/card-read, card-write:/app/card-write, card-auth:/app/card-auth, scan-key:/app/scan-key, scan-store:/app/scan-store, scan-hubs:/app/scan-hubs]
     command: ["node", "infrastructure/buckets.mjs"]
 
   application-service:
@@ -110,7 +110,7 @@ services:
 
   exam-service:
     <<: *api
-    volumes: [card-read:/app/card-read:ro]
+    volumes: [card-read:/app/card-read:ro, scan-key:/app/scan-key:ro]
     ports: ["127.0.0.1:4002:4002"]
     environment:
       <<: *env
@@ -120,6 +120,7 @@ services:
 
   evaluation-service:
     <<: *api
+    volumes: [scan-key:/app/scan-key:ro, scan-store:/app/scan-store:ro, scan-hubs:/app/scan-hubs:ro]
     ports: ["127.0.0.1:4003:4003"]
     environment:
       <<: *env
@@ -332,7 +333,41 @@ services:
     <<: *card-runner
     command: ["node","--test","tests/cards.test.mjs"]
 
+  ingestion-worker:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      evaluation-service: {condition: service_healthy}
+    environment: &scan-env
+      <<: *env
+      DATABASE_URL: postgresql://evaluation:${EVALUATION_PASSWORD:-demo-evaluation}@postgres:5432/evaluation_db?connect_timeout=2
+      SCAN_CONCURRENCY: ${SCAN_CONCURRENCY:-3}
+    volumes: [scan-store:/app/scan-store:ro]
+    command: ["node","services/evaluation-service/dist/scan-worker.js"]
+
+  scenario7: &scan-runner
+    image: parikshahub-api:local
+    pull_policy: never
+    profiles: [test]
+    depends_on:
+      ingestion-worker: {condition: service_started}
+      evaluation-relay: {condition: service_started}
+      allocation-worker: {condition: service_started}
+      exam-relay: {condition: service_started}
+      application-service: {condition: service_healthy}
+    environment: *scan-env
+    volumes: [scan-hubs:/app/scan-hubs:ro, scan-store:/app/scan-store:ro, runtime:/app/runtime:ro]
+    command: ["node","scenarios/seven.mjs"]
+
+  scan-tests:
+    <<: *scan-runner
+    command: ["node","--test","tests/scans.test.mjs"]
+
 volumes:
+  scan-key:
+  scan-store:
+  scan-hubs:
   card-read:
   card-write:
   card-auth:

@@ -110,3 +110,12 @@ export async function prepareAllocationQueues(url:string){
     for(const q of [eligibilityQueue,allocationQueue,completedQueue])await topology(channel,q)
   }finally{await conn.close()}
 }
+export const scanQueue=settings.parse({queue:'ph.evaluation.ingest.v1',key:'scan.sheet.stored.v1'})
+export const scoringQueue=settings.parse({queue:'ph.evaluation.scoring.v1',key:'scan.sheet.ready.v1'})
+export async function prepareScanQueues(url:string){
+  const conn=await connect(url,{timeout:5000})
+  try{
+    const channel=await conn.createChannel()
+    for(const q of [scanQueue,scoringQueue])await topology(channel,q)
+  }finally{await conn.close()}
+}
