@@ -71,31 +71,46 @@ marks.get(root+'/:id',async(req,res)=>{
   res.json({...calc,merit:calc.merit.map(m=>({...m,...demo(exam)?{ticket:ticket(id,m.candidate)}:{}}))})
 })
 
-// Candidate-specific changes only. Never return unpublished totals, rank or another person's data.
-marks.get('/explanation/:id/:candidate',async(req,res)=>{
-  res.set('Cache-Control','no-store')
-  const id=uuid.parse(req.params.id),candidate=uuid.parse(req.params.candidate)
-  const current=await db.calculation.findFirstOrThrow({where:{id,state:'COMPLETE',final:true}})
-  if(demo(current.exam)){
-    const actual=Buffer.from(req.get('x-demo-ticket')??''),expected=Buffer.from(ticket(id,candidate))
-    if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return res.sendStatus(403)
-  }else{
-    const auth=await fetch('http://application-service:4001/me',{headers:{cookie:req.get('cookie')??''},signal:AbortSignal.timeout(4000)})
-    if(!auth.ok||(await auth.json()).id!==candidate)return res.sendStatus(403)
-  }
-  const previous=await db.calculation.findFirstOrThrow({where:{exam:current.exam,state:'COMPLETE',version:{lt:current.version}},
-    orderBy:{version:'desc'}})
-  const load=async(calculation:string)=>db.rawScore.findUniqueOrThrow({
-    where:{calculation_candidate:{calculation,candidate}},include:{input:true,paper:true}})
-  const [old,next]=await Promise.all([load(previous.id),load(id)])
-  const changes=next.paper.choices.flatMap((after,i)=>after===old.paper.choices[i]?[]:[{
+// Sealed, service-only export. No roster dates or other candidates in individual explanations.
+async function snapshot(id:string){
+  const current=await db.calculation.findFirstOrThrow({where:{id,state:'COMPLETE',final:true},include:{
+    merit:true,scores:{include:{input:true,paper:true}}}})
+  const previous=await db.calculation.findFirst({where:{exam:current.exam,state:'COMPLETE',version:{lt:current.version}},
+    orderBy:{version:'desc'},include:{merit:true,scores:{include:{paper:true}}}})
+  if(!current.stats||current.total!==current.done||current.merit.length!==current.total||
+    current.scores.length!==current.total)throw new Rejected(409,'Incomplete result')
+  const rows=current.merit.map(({candidate,cents,rank})=>{
+    const next=current.scores.find(s=>s.candidate===candidate)!
+    const old=previous?.scores.find(s=>s.candidate===candidate)
+    const before=previous?.merit.find(s=>s.candidate===candidate)
+    const row={candidate,cents,rank}
+    if(!previous||!old||!before)return {...row,explanation:{reason:current.reason}}
+    const movement=cents-before.cents
+    const changes=next.paper.choices.flatMap((after,i)=>after===old.paper.choices[i]?[]:[{
     question:i+1,before:old.paper.choices[i],after,response:next.input.responses[i],
     delta:(next.detail[i]!-old.detail[i]!)/4}])
-  const effect=async(calculation:string)=>(await db.merit.findUniqueOrThrow({
-    where:{calculation_candidate:{calculation,candidate}}})).cents
-  const movement=await effect(id)-await effect(previous.id)
-  res.json({from:previous.version,to:current.version,reason:current.reason,changes,
-    rawDelta:(next.quarters-old.quarters)/4,normalizedDelta:movement/100,
-    normalizationDelta:(movement-25*(next.quarters-old.quarters))/100,
-    method:'Recomputed shift and overall means and population standard deviations across all three papers.'})
+
+    return {...row,explanation:{from:previous.version,to:current.version,reason:current.reason,changes,
+      rawDelta:(next.quarters-old.quarters)/4,normalizedDelta:movement/100,
+      normalizationDelta:(movement-25*(next.quarters-old.quarters))/100,
+      method:'Recomputed shift and overall means and population standard deviations across all three papers.'}}
+  })
+  const latest=await db.calculation.findFirstOrThrow({where:{exam:current.exam},orderBy:{version:'desc'}})
+  return {id,exam:current.exam,version:current.version,total:current.total,current:latest.id===id,rows}
+}
+marks.get('/internal/results/:id',async(req,res)=>{
+  const token=Buffer.from(req.get('authorization')??'')
+  const expected=Buffer.from('Bearer '+readFileSync('/app/pub-key/key','utf8'))
+  if(token.length!==expected.length||!timingSafeEqual(token,expected))return res.sendStatus(403)
+  res.json(await snapshot(uuid.parse(req.params.id)))
+})
+marks.get('/explanation/:id/:candidate',async(req,res)=>{
+  const auth=await fetch('http://application-service:4001/me',{headers:{cookie:req.get('cookie')??''},signal:AbortSignal.timeout(4000)})
+  if(!auth.ok||!(await auth.json()).admin)return res.sendStatus(403)
+  const id=uuid.parse(req.params.id),candidate=uuid.parse(req.params.candidate)
+  const actual=Buffer.from(req.get('x-demo-ticket')??''),expected=Buffer.from(ticket(id,candidate))
+  if(actual.length!==expected.length||!timingSafeEqual(actual,expected))return res.sendStatus(403)
+  const row=(await snapshot(id)).rows.find(r=>r.candidate===candidate)
+  if(!row)return res.sendStatus(404)
+  res.json(row.explanation)
 })

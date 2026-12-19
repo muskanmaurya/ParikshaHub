@@ -1,6 +1,6 @@
 # ParikshaHub | Initial design
 
-Local implementation through scoring and merit preview. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+Local implementation through scheduled publication. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
 
 ## Derived requirements and architecture
 
@@ -241,3 +241,11 @@ Candidate explanation GET /api/evaluation/explanation/{id}/{candidate} compares 
 Acceptance evidence for synthetic-scan-merit-d08d3b4d-aa11-445c-9392-bf0b7124e112: shift 1 Q1–3 changed from A/B/C to B/C/D and Q4 was dropped. Independent two-pass statistics, question contributions, all 120 raw rows, normalized marks, merit order and 60 individual explanations matched. One shift 1 raw mark moved 8.75 → 9.75 and normalized 9.15 → 9.50. A shift 2 raw mark stayed 10.50 while normalized moved 10.88 → 11.39. All 40 candidates outside shift 1 changed normalized marks. Duplicate deliveries and simultaneous revision requests produced one version. Version 1 remained unchanged. An UNKNOWN attendance successor blocked and left version 2 effective. Separate SIGKILL testing interrupted a real scoring process after 20 rows and recovered 40 under a new fence. Scenario 11 remains unverified at its required scale.
 
 Verification passed 40 existing tests plus four scoring groups, including 200 seeded random papers. Scenarios 1 and 7 passed again. No large allocation or card benchmark was repeated.
+
+## Step 9 | Scheduled result reads
+
+Reviewer GET /api/publication/admin/{exam} lists editions. POST /api/publication/admin/{id}/schedule requires a current complete final snapshot and one future UTC minute. Authorization freezes that version. The schedule is immutable. Later versions need separate authorization. GET /api/publication/mine uses session identity, no-store and a server-clock check on every read. A single SQL query selects the highest released version per exam before matching the candidate. Marks, rank and per-question and normalization changes come from publication_db. There is no public time override. The old explanation preview now also requires reviewer authentication.
+
+No timed background mutation is needed. The API release boundary is exact, while the UI refreshes every five seconds. Session validation still depends on application-service. The scoring limit is 500 candidates, with reviewer-attested or synthetic attendance. Peak availability and Scenario 12 remain unverified.
+
+Step 9 integration passed with 60 rows per edition. An isolated HTTP router using TestClock hid results at T minus 1 ms and released them at T. Another candidate saw no rows for this exam. Revised explanations matched. Replaying version 2 could not replace version 3. The original evaluation explanation route is now reviewer-only.

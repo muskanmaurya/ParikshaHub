@@ -23,7 +23,7 @@ export async function reviewerHeaders(){
   const headers={cookie:login.headers.get('set-cookie').split(';')[0],'x-portal':'1','content-type':'application/json'}
   return headers
 }
-export async function plan(count,merit=false){
+export async function plan(count,merit=false,linkDemo=false){
   const headers=await reviewerHeaders()
   const examApi='http://exam-service:4002/admin/'
   const post=async(url,body,status)=>{
@@ -31,7 +31,7 @@ export async function plan(count,merit=false){
     assert.equal(r.status,status,url+' '+r.status)
     return r.json()
   }
-  const {exam,run}=await post(examApi+'scan-fixtures',{count,merit},202)
+  const {exam,run}=await post(examApi+'scan-fixtures',{count,merit,linkDemo},202)
   await wait(async()=>{
     const r=await fetch(examApi+exam+'/runs/'+run,{headers})
     assert.equal(r.status,200)

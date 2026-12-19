@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import {randomUUID,createHash} from 'node:crypto'
 import {setup,keys} from '../simulators/score.mjs'
-import {db,wait,base} from '../simulators/scan.mjs'
+import {db,wait,base,reviewerHeaders} from '../simulators/scan.mjs'
 import worker from '../services/evaluation-service/dist/score-worker.js'
 
 // Independent two-pass population calculation over the known synthetic marks.
@@ -72,12 +72,13 @@ async function run(){
   assert.equal(await db.rawScore.count({where:{calculation:{in:[id,a.id]}}}),120)
   assert.equal(new Set(revised.scores.map(r=>r.sheet)).size,60)
   assert.equal(await db.scoreInput.count({where:{original:{exam}}}),60)
+  const reviewer=await reviewerHeaders()
   let changed=0,other=0
   for(const [i,r] of rows.entries()){
     const prev=old[i]
     const token=revised.merit.find(m=>m.candidate===r.candidate).ticket
     const url=base+'/explanation/'+a.id+'/'+r.candidate
-    const response=await fetch(url,{headers:{'x-demo-ticket':token}})
+    const response=await fetch(url,{headers:{...reviewer,'x-demo-ticket':token}})
     assert.equal(response.status,200)
     const why=await response.json()
     assert.equal(why.reason,revision.reason)
@@ -88,7 +89,7 @@ async function run(){
       response:r.answers[q],delta:(r.detail[q]-prev.detail[q])/4})):[])
     if(why.normalizedDelta){changed++;if(r.shift!==1)other++}
     if(i===0||i===20)console.log('shift',r.shift,'raw',prev.raw,'->',r.raw,'normalized',prev.cents/100,'->',r.cents/100)
-    if(!i)assert.equal((await fetch(url,{headers:{'x-demo-ticket':revised.merit.find(m=>m.candidate!==r.candidate).ticket}})).status,403)
+    if(!i)assert.equal((await fetch(url,{headers:{...reviewer,'x-demo-ticket':revised.merit.find(m=>m.candidate!==r.candidate).ticket}})).status,403)
   }
   assert.ok(other>0)
   await wait(async()=>await db.outboxEvent.count({where:{routingKey:{startsWith:'evaluation.'},publishedAt:{not:null},

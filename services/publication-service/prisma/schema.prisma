@@ -1,11 +1,11 @@
 generator client {
   provider = "prisma-client-js"
-  output = "../generated/client"
+  output   = "../generated/client"
 }
 
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 model OutboxEvent {
@@ -29,4 +29,36 @@ model ProcessedEvent {
   processedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([consumer, eventId])
+}
+
+model Edition {
+  id       String    @id @db.Uuid
+  exam     String
+  version  Int
+  total    Int
+  results  Result[]
+  schedule Schedule?
+
+  @@unique([exam, version])
+}
+
+model Result {
+  edition     String  @db.Uuid
+  owner       Edition @relation(fields: [edition], references: [id])
+  candidate   String  @db.Uuid
+  cents       Int
+  rank        Int
+  explanation Json
+
+  @@id([edition, candidate])
+  @@unique([edition, rank])
+  @@index([candidate])
+}
+
+model Schedule {
+  edition   String   @id @db.Uuid
+  owner     Edition  @relation(fields: [edition], references: [id])
+  reviewer  String   @db.Uuid
+  releaseAt DateTime @db.Timestamptz(3)
+  created   DateTime @default(now()) @db.Timestamptz(3)
 }

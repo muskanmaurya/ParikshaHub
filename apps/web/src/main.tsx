@@ -1,3 +1,4 @@
+import {Results} from './Results'
 import {Explanation} from './ScorePanel'
 import {Verification,AllocationDashboard,PlacementCard} from './Allocation'
 import { useEffect, useState, type FormEvent } from 'react'
@@ -143,7 +144,7 @@ function Portal(){
       <button disabled={busy}>{busy?'Please wait…':page==='login'?'Sign in':'Create account'}</button>
       <a href={page==='login'?'#register':'#login'}>{page==='login'?'Create a new account':'Already registered? Sign in'}</a></form></article>}
     {page==='admin'&&<AllocationDashboard/>}
-    {page==='dashboard'&&<><small>Candidate dashboard</small><h2>{p?'Welcome, '+p.name:'Your application'}</h2><p>{user?.email}</p>
+    {page==='dashboard'&&<><Results/><small>Candidate dashboard</small><h2>{p?'Welcome, '+p.name:'Your application'}</h2><p>{user?.email}</p>
       <article><div className="between"><h3>{exam?.title}</h3>{a&&badge}</div>
       {a?<>{summary}<p>Application ID · {a.id}</p></>:<p>No application yet. Save your details to start a draft.</p>}
       {(a?.stage==='PAID'||a?.stage==='WAIVED')&&<PlacementCard/>}

@@ -39,3 +39,7 @@ On 19 December 2026 the packaged Scenario 7 run accepted 100 distinct sheets in 
 On 19 December 2026 the 60-sheet Scenario 10 fixture took 7.879 s to prepare, 0.341 s for the initial calculation and 0.616 s for the revision, measured through the API including polling. Total 25.351 s includes independent checks, 60 explanation requests and an intentionally blocked successor. These local timings are not production throughput estimates. Revisit the 500-person roster cap and in-memory ranking before scaling.
 
 Each replica consumes ready events (prefetch eight) and claims one campaign at a time. Scale across exams with the README commands. SQL checkpoints commit 20 scores at a time. A new claim replaces the fence after 30 seconds. The fourth failed attempt parks a campaign in BLOCKED or FAILED following delayed retries. Review attendance, missing input events, absent conflicts and review backlog before retry. A new roster needs a new numbered revision. Monitor expired leases, input dead letters, unpublished completion events and growth in the intentionally unconsumed publication queue. Historical input events alone never start calculations.
+
+## Publication
+
+Monitor publication-worker, the calculation queue and dead letters. Evaluation must be available to import an edition and authorize its schedule. After scheduling, lookup requires publication storage, application session validation and an accurate UTC clock. A scheduled version cannot be edited. No peak result-load measurement has been made.

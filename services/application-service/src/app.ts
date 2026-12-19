@@ -134,6 +134,9 @@ api.use('/admin',(req,res,next) => {
   if (!res.locals.user.admin) throw new Problem(403,'Reviewer access required')
   next()
 })
+api.get('/admin/demo-candidate',async(_,res)=>{
+  res.json(await db.account.findFirstOrThrow({where:{email:'candidate@example.test',admin:false},select:{id:true}}))
+})
 api.post('/admin/configure',async(req,res) => {
   const body = z.object({email:credentials.shape.email,waiver:z.boolean(),
     mode:z.enum(['success','pending','timeout','failed','conflict'])}).strict().parse(req.body)

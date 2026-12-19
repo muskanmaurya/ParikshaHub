@@ -1,9 +1,10 @@
+import {Release} from './Results'
 import {useEffect,useState} from 'react'
 import {request} from './ScanPanel'
 
 type Summary={version:number;id:string;state:string;total:number;done:number;error?:string}
 type Stats={n:number;mean:string;sd:string}
-type Preview=Summary&{stats:{overall:Stats;shifts:Stats[]};merit:{candidate:string;cents:number;rank:number;ticket:string}[];
+type Preview=Summary&{final:boolean;stats:{overall:Stats;shifts:Stats[]};merit:{candidate:string;cents:number;rank:number;ticket:string}[];
   scores:{candidate:string;quarters:number;incorrect:number;shift:number}[];keys:{choices:string[]}[];reason:string}
 type Change={reason:string;rawDelta:number;normalizedDelta:number;normalizationDelta:number;method:string;
   changes:{question:number;before:string;after:string;response:string;delta:number}[]}
@@ -26,7 +27,7 @@ export function ScorePanel(){
     setBusy(true)
     try{
       const count=60
-      const f=await request<{exam:string;run:string}>('/api/exam/admin/scan-fixtures',{count,merit:true})
+      const f=await request<{exam:string;run:string}>('/api/exam/admin/scan-fixtures',{count,merit:true,linkDemo:true})
       for(let i=0;i<90;i++){
         const s=await request<Summary>('/api/exam/admin/'+f.exam+'/runs/'+f.run)
         if(s.state==='COMPLETED')break
@@ -90,6 +91,7 @@ export function ScorePanel(){
     </section>}
     <p role="status">{message}</p>
     {preview&&<>
+      {preview.final&&ref&&<Release key={preview.id} exam={ref.exam} id={preview.id}/>}
       <h3>Version {preview.version} · {preview.reason}</h3>
       {[preview.stats.overall,...preview.stats.shifts].map((s,i)=><p key={i}>{i?'Shift '+i:'Overall'} · {s.n} sheets · mean {Number(s.mean).toFixed(3)} · SD {Number(s.sd).toFixed(3)}</p>)}
       <div className="capacity"><table><thead><tr><th>Rank</th><th>Candidate</th><th>Shift</th><th>Wrong</th><th>Raw</th><th>Normalized</th><th>Comparison</th></tr></thead>

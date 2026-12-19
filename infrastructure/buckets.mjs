@@ -46,7 +46,7 @@ for (const role of ['card-read','card-write','card-auth']) {
   if (!new RegExp('PolicyName:\\s*'+role).test(mc('admin','user','info','local',role)))
     mc('admin','policy','attach','local',role,'--user',role)
 }
-for(const file of ['/app/scan-key/key','/app/scan-store/key',...Array.from({length:30},(_,i)=>'/app/scan-hubs/hub-'+(i+1))]){
+for(const file of ['/app/pub-key/key','/app/scan-key/key','/app/scan-store/key',...Array.from({length:30},(_,i)=>'/app/scan-hubs/hub-'+(i+1))]){
   if(!existsSync(file))writeFileSync(file,randomBytes(32).toString('hex'),{flag:'wx',mode:0o600})
 }
 policy.Statement[0].Resource=['arn:aws:s3:::answer-sheets/v1/*']

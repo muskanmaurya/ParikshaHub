@@ -102,13 +102,19 @@ api.get('/mine/card/download',async(_,res)=>{
 const demoId=(kind:number,i:number)=>'00000000-0000-4000-800'+kind+'-'+String(i+1).padStart(12,'0')
 // Reviewer-only fixture. Use the normal allocation worker without producing demo cards.
 api.post('/admin/scan-fixtures',async(req,res)=>{
-  const {count,merit}=z.object({merit:z.boolean().optional(),count:z.number().int().min(2).max(500)}).strict().parse(req.body)
+  const {count,merit,linkDemo}=z.object({linkDemo:z.boolean().optional(),merit:z.boolean().optional(),count:z.number().int().min(2).max(500)}).strict().parse(req.body)
   if(merit&&count!==60)return res.sendStatus(400)
+  let demoUser:string|undefined
+  if(merit&&linkDemo){
+    const r=await fetch('http://application-service:4001/admin/demo-candidate',{headers:{cookie:req.get('cookie')??''},signal:AbortSignal.timeout(4000)})
+    if(!r.ok)return res.sendStatus(503)
+    demoUser=uuid.parse((await r.json()).id)
+  }
   const exam=(merit?'synthetic-scan-merit-':'synthetic-scan-')+randomUUID()
   await seed(exam)
   if(merit)await db.centre.update({where:{exam_code:{exam,code:1}},data:{scribes:20}})
   await db.eligible.createMany({data:Array.from({length:count},(_,i)=>({
-    exam,candidate:merit?demoId(1,i):randomUUID(),application:merit?demoId(2,i):randomUUID(),version:1,submitted:new Date(0),
+    exam,candidate:i===0&&demoUser?demoUser:merit?demoId(1,i):randomUUID(),application:merit?demoId(2,i):randomUUID(),version:1,submitted:new Date(0),
     qualified:new Date(1),preferences:merit?[1,2,3]:[1+i%30,1+(i+1)%30,1+(i+2)%30],ground:!!merit,scribe:!!merit,stage:'PAID'
   }))})
   const run=await trigger(exam,randomUUID(),res.get('x-correlation-id')!)

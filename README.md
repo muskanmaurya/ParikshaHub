@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 8.** Local applications, payments, allocation, admit cards, scan ingestion and versioned scoring. See docs/solution.md for measured scenario results.
+**Step 9.** Local candidate journey through scheduled result release. See docs/solution.md for measured scenario results.
 
 ## Local startup
 
@@ -185,7 +185,7 @@ The runner uses 100 synthetic sheets. It cuts a real request after 50 accepted s
 
 ## Step 8 · Reviewer scoring
 
-After startup, sign in as reviewer. Under **Scoring and merit**, prepare 60 synthetic sheets, create the initial three keys and wait for COMPLETE. Enter a reason and revise shift 1. Inspect each rank and open the individual change link. The synthetic capability grants access to one explanation only. Keep links private. No public results are available.
+After startup, sign in as reviewer. Under **Scoring and merit**, prepare 60 synthetic sheets, create the initial three keys and wait for COMPLETE. Enter a reason and revise shift 1. Inspect each rank and open the individual change link. Preview links require the reviewer session. Keep links private. Candidate results require Step 9 release.
 
 ```powershell
 docker compose run --rm scenario10
@@ -196,3 +196,9 @@ docker compose up -d --no-deps --scale scoring-worker=1 scoring-worker
 ```
 
 Reviewer API under /api/evaluation/review/marks/{exam} accepts POST with run UUID, request UUID, base version (0 initially), reason, final flag and keys (three arrays of 150 sorted unique choice strings, e.g. A or AC, or - for dropped). Outside the synthetic merit fixture supply the entire administrator-attested roster in candidate UUID order with candidate, shift, birth (ISO date) and attendance (PRESENT, ABSENT or UNKNOWN). GET gives latest and active preview status. GET /{id} returns completed evidence. POST /{id}/retry restarts a blocked or failed attempt against the same frozen inputs. Corrected inputs require a new version.
+
+## Step 9 · Result release
+
+Run `docker compose up --build -d`. As reviewer, prepare a **new** 60-sheet merit fixture, score, revise with a reason and wait for the final preview. Select a future local minute and schedule once. Sign in as candidate@example.test with the local password above. My results polls every five seconds. Look for the matching synthetic exam and expand the explanation. Older fixtures did not link the seeded account. Only reviewers can preview explanations before release.
+
+Run `docker compose run --rm publication-tests`. Inspect `docker compose logs --tail 20 publication-worker`. This demo supports **at most 500 allocated candidates per exam**. Publication requires a complete final calculation and a separate reviewer schedule.
