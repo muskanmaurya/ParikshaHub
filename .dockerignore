@@ -1,0 +1,15 @@
+**
+!package*.json
+!tsconfig.base.json
+!packages/**
+!services/**
+!apps/**
+!infrastructure/**
+**/node_modules
+**/dist
+**/generated
+**/.env*
+**/*.log
+**/secrets
+**/*.pem
+**/*.key

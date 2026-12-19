@@ -1,0 +1,143 @@
+x-check: &check
+  interval: 10s
+  timeout: 6s
+  retries: 10
+  start_period: 15s
+
+x-api: &api
+  image: parikshahub-api:local
+  pull_policy: never
+  restart: unless-stopped
+  depends_on:
+    db-init: {condition: service_completed_successfully}
+    bucket-init: {condition: service_completed_successfully}
+    redis: {condition: service_healthy}
+    rabbitmq: {condition: service_healthy}
+  healthcheck:
+    <<: *check
+    test: ["CMD-SHELL", "curl -fsS http://localhost:$$PORT/ready"]
+
+x-env: &env
+  NODE_ENV: production
+  REDIS_URL: redis://redis:6379
+  AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+  STORAGE_HOST: minio
+
+services:
+  postgres:
+    image: postgres:17.6-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-demo-admin}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+
+  db-init:
+    image: postgres:17.6-bookworm
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD:-demo-admin}
+      APPLICATION_PASSWORD: ${APPLICATION_PASSWORD:-demo-application}
+      EXAM_PASSWORD: ${EXAM_PASSWORD:-demo-exam}
+      EVALUATION_PASSWORD: ${EVALUATION_PASSWORD:-demo-evaluation}
+      PUBLICATION_PASSWORD: ${PUBLICATION_PASSWORD:-demo-publication}
+    volumes: ["./infrastructure/db.sh:/init.sh:ro"]
+    command: ["sh", "/init.sh"]
+
+  redis:
+    image: redis:7.4.5-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [cache:/data]
+    healthcheck:
+      <<: *check
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+
+  rabbitmq:
+    image: rabbitmq:4.1.4-management
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-demo}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-demo-broker}
+    volumes: [broker:/var/lib/rabbitmq]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+
+  minio:
+    image: netvark/minio:20260213@sha256:77281ea99af0d02e2880e91d345bf81cae584454aedffbb7912331774f42d4bf
+    command: ["server", "/data"]
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-demo-storage}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-demo-local-only}
+    volumes: [objects:/data]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/ready"]
+
+  bucket-init:
+    build: {context: ., target: api}
+    image: parikshahub-api:local
+    depends_on:
+      minio: {condition: service_healthy}
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-demo-storage}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-demo-local-only}
+    command: ["node", "infrastructure/buckets.mjs"]
+
+  application-service:
+    <<: *api
+    ports: ["127.0.0.1:4001:4001"]
+    environment:
+      <<: *env
+      SERVICE: application-service
+      PORT: 4001
+      DATABASE_URL: postgresql://application:${APPLICATION_PASSWORD:-demo-application}@postgres:5432/application_db?connect_timeout=2
+
+  exam-service:
+    <<: *api
+    ports: ["127.0.0.1:4002:4002"]
+    environment:
+      <<: *env
+      SERVICE: exam-service
+      PORT: 4002
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+
+  evaluation-service:
+    <<: *api
+    ports: ["127.0.0.1:4003:4003"]
+    environment:
+      <<: *env
+      SERVICE: evaluation-service
+      PORT: 4003
+      DATABASE_URL: postgresql://evaluation:${EVALUATION_PASSWORD:-demo-evaluation}@postgres:5432/evaluation_db?connect_timeout=2
+
+  publication-service:
+    <<: *api
+    ports: ["127.0.0.1:4004:4004"]
+    environment:
+      <<: *env
+      SERVICE: publication-service
+      PORT: 4004
+      DATABASE_URL: postgresql://publication:${PUBLICATION_PASSWORD:-demo-publication}@postgres:5432/publication_db?connect_timeout=2
+
+  web:
+    build: {context: ., target: web}
+    restart: unless-stopped
+    ports: ["127.0.0.1:5173:80"]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+
+volumes:
+  pg:
+  broker:
+  cache:
+  objects:

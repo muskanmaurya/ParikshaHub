@@ -1,0 +1,23 @@
+{
+  "name": "parikshahub",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "generate": "npm run generate --workspaces --if-present",
+    "build": "npm run build -w packages/shared && npm run build --workspaces --if-present",
+    "typecheck": "npm run build -w packages/shared && npm run typecheck --workspaces",
+    "dev": "docker compose up --build"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "22.18.6",
+    "prisma": "6.19.0"
+  }
+}

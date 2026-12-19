@@ -74,4 +74,11 @@ Numbers follow the assessment. Assumptions below need validation.
 
 ## Evidence and limitations
 
-No software, tests, load measurements or deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
+Step 2 covers service skeletons and infrastructure only. No business tests, load measurements or deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
+
+## Step 2 infrastructure decisions
+
+- Use one locked npm workspace build and a common Node 22 image to avoid compiling four copies. Each container starts its own service with its own database URL. Only the database initializer receives all database passwords. PostgreSQL ownership and revoked public CONNECT isolate the four databases. Empty Prisma schemas permit real SQL probes without speculative tables.
+- Use a digest-pinned netvark/minio community build because the upstream image pulls failed. Review provenance and maintenance before any deployment. The SDK initializer creates missing buckets and enforces private access without deleting objects. The APIs receive no storage administrator keys.
+- Nginx serves the Vite build and resolves proxy targets via Docker DNS. Dependency probes currently open short-lived connections. Revisit pooling and narrow each readiness contract when real workflows exist, particularly independent publication reads. MinIO readiness measures server availability, not per-role object permissions.
+- Local verification covered npm installation, client generation, type checking, builds, Compose startup, direct and proxied HTTP checks, four owner connections, twelve rejected cross-database connections and repeat bucket initialization with anonymous HTTP 403. These checks do not establish scenario correctness.

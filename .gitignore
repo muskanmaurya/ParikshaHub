@@ -29,3 +29,4 @@ redis-data/
 *.dump
 *.rdb
 assessment.pdf
+services/*/generated/

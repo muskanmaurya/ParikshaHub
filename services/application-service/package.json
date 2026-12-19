@@ -1,0 +1,17 @@
+{
+  "name": "@parikshahub/application",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "generate": "prisma generate",
+    "migrate": "prisma migrate deploy",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@parikshahub/shared": "0.0.0",
+    "@prisma/client": "6.19.0",
+    "express": "5.1.0"
+  }
+}
