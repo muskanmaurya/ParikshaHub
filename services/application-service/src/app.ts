@@ -25,10 +25,13 @@ export async function seed() {
     id:examId,title:'State recruitment examination', opens:new Date('2026-01-01T00:00:00Z'),
     closes:new Date('2030-01-01T00:00:00Z'),payBy:new Date('2030-01-02T00:00:00Z')
   }})
+  const candidatePassword=process.env.DEMO_CANDIDATE_PASSWORD===undefined
+    ? 'Candidate-demo-2026'
+    : z.string().regex(/^[0-9a-f]{48}$/).parse(process.env.DEMO_CANDIDATE_PASSWORD)
   for (const admin of [true,false]) {
     const email = admin ? 'reviewer@example.test' : 'candidate@example.test'
     await db.account.upsert({where:{email},update:{},create:{
-      email,admin,passwordHash:await passwordHash(admin ? adminPassword() : 'Candidate-demo-2026')
+      email,admin,passwordHash:await passwordHash(admin ? adminPassword() : candidatePassword)
     }})
   }
 }

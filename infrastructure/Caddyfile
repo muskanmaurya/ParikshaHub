@@ -1,0 +1,14 @@
+{$CARD_ORIGIN} {
+    header {
+        -Server
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Strict-Transport-Security "max-age=86400"
+    }
+    reverse_proxy web:80 {
+        header_up -Forwarded
+        header_up -X-Real-IP
+        header_up X-Forwarded-Proto https
+    }
+}

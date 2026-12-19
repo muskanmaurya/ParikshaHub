@@ -64,3 +64,31 @@ Zero HTTP errors, transport errors, timeouts and wrong responses across all eigh
 ### Deployment gates
 
 Only local Compose exists. Linux containers need Docker Compose v2, compatible image architecture and persistent volumes. Keep database, queue, Redis and object ports private. Only front the loopback web port (5173) with a trusted TLS proxy. Never forward loopback APIs 4001–4004. Set COOKIE_SECURE=true and CARD_ORIGIN to the HTTPS origin before creating campaigns. Existing QR codes retain their old origin. Replace all example passwords before first initialization. Keep generated volume keys private. Demo candidate access is shared, reviewer access requires the local reviewer credential, simulator controls require admin, and internal and gateway callback paths are now blocked on the web proxy. Isolate the demo, restrict reviewer access, rate-limit public traffic and review synthetic account seeding. Verify or replace digest-pinned community netvark MinIO and mc builds before hosting. Production TLS, secret provisioning, Linux host sizing and peak testing remain outstanding.
+
+## Ubuntu cloud demo
+
+Follow the README fresh-VM commands. In a new SSH session run `cd ParikshaHub` and define `ph() { sudo sh infrastructure/cloud.sh "$@"; }` again. Use the same verified Git revision to reproduce the build. The cloud project is parikshahub-cloud. Do not run local Compose commands against it.
+
+**Private configuration.** The init command generates .env.cloud with mode 0600 and refuses to overwrite it. CARD_ORIGIN must be the bare HTTPS origin without a trailing slash. The eight password fields listed in .env.cloud.example each require independent 48-character lowercase hex values. Do not source the example. Keep the file and Docker runtime credentials private. Do not print expanded Compose config, share Docker access or commit backups. Changing the file alone does not rotate persisted users. Secure cookies are forced by the override. QR links are frozen per campaign, so set DNS before generating cards.
+
+**First boot.** Check that db-init and bucket-init exit 0. API startup deploys migrations. The private stores, generated service credentials, exam, centres, candidate and reviewer initialize on fresh volumes. No bulk fixtures are imported. Use the reviewer’s 60-sheet preparation button for a small linked result demonstration. Retrieve passwords only in a private terminal. The first command is for candidate@example.test and the second for reviewer@example.test.
+
+```sh
+sudo sed -n 's/^DEMO_CANDIDATE_PASSWORD=//p' .env.cloud
+ph exec -T application-service node -p "require('./services/application-service/dist/domain').adminPassword()"
+ph ps -a
+ph logs --tail 40 https application-service publication-worker
+for api in application exam evaluation publication; do
+  curl -fsS "https://$HOST/api/$api/ready" || exit 1
+done
+curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/api/evaluation/internal/results/test" # 404
+curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/api/publication/mine" # 401
+ph up -d --no-deps --scale card-worker=2 card-worker
+ph stop
+# Resume without clearing volumes
+ph up -d
+```
+
+**Exposure.** Only Caddy publishes TCP 80/443. Its separate edge network reaches web. Caddy redirects HTTP, terminates TLS and replaces untrusted forwarding metadata. Express does not trust client proxy headers for authorization or cookie security. Nginx blocks internal and gateway callback routes. Simulator mutations require server-side reviewer authorization. Never expose Docker, database, cache, broker, object store or API ports. Verify public DNS including any AAAA record, host time, certificate issuance, cookies and QR destinations after launch. Keep reviewer credentials restricted. Use synthetic data only and limit this demonstration's lifetime.
+
+**Unresolved supply-chain risk.** Existing netvark/minio and netvark/mc are community builds pinned by digest. Pinning fixes bytes but does not authenticate their origin. No verified compatible upstream replacement was available locally. Review provenance or replace and retest both before public use. No VM or public TLS verification was performed. The 500-candidate calculation limit and Scenario 12 PARTIAL status remain.

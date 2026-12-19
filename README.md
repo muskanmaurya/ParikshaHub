@@ -215,3 +215,27 @@ docker compose run --rm --no-deps result-load
 ```
 
 The wrapper includes the publication integration test, creates a fresh release, stops only evaluation-service and scoring-worker, tests through Nginx, restores both in finally and repeats online. The standalone last command needs a previously released fixture. Keep the host awake. If the host process is forcibly lost, run `docker compose start evaluation-service scoring-worker`. See docs/operations.md before deployment. Scoring is limited to 500 allocated candidates per exam.
+
+## Ubuntu 24.04 amd64 · isolated HTTPS demo
+
+Local startup stays `docker compose up --build -d`. For a fresh VM use the cloud override exclusively. First publish the reviewed source changes to your repository, point a DNS name at the VM and allow TCP 80/443 plus SSH only from your own address. Use a clean VM with no competing listener. Review the MinIO risk in docs/operations.md before opening access.
+
+```sh
+sudo apt update
+sudo apt install -y git openssl curl docker.io docker-compose-v2
+sudo systemctl enable --now docker
+sudo docker compose version
+git clone https://github.com/muskanmaurya/ParikshaHub.git
+cd ParikshaHub
+git rev-parse HEAD
+HOST=exam.example.org # replace with your actual DNS name
+ph() { sudo sh infrastructure/cloud.sh "$@"; }
+ph init "$HOST"
+ph config -q
+ph up --build -d
+ph ps -a
+curl -fsS "https://$HOST/"
+curl -fsS "https://$HOST/api/publication/ready"
+```
+
+Use Docker Compose v2.24.4 or newer. Wait for Caddy to obtain the certificate. Run init once. The private file and named volumes must persist. See [operations](docs/operations.md#ubuntu-cloud-demo) for sign-in, recovery and checks. Never copy local benchmark volumes.

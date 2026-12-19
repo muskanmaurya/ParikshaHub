@@ -1,0 +1,46 @@
+# Use infrastructure/cloud.sh to validate the origin and independent secrets.
+x-required:
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing POSTGRES_PASSWORD}
+  APPLICATION_PASSWORD: ${APPLICATION_PASSWORD:?missing APPLICATION_PASSWORD}
+  EXAM_PASSWORD: ${EXAM_PASSWORD:?missing EXAM_PASSWORD}
+  EVALUATION_PASSWORD: ${EVALUATION_PASSWORD:?missing EVALUATION_PASSWORD}
+  PUBLICATION_PASSWORD: ${PUBLICATION_PASSWORD:?missing PUBLICATION_PASSWORD}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?missing RABBITMQ_PASSWORD}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?missing MINIO_ROOT_PASSWORD}
+  DEMO_CANDIDATE_PASSWORD: ${DEMO_CANDIDATE_PASSWORD:?missing DEMO_CANDIDATE_PASSWORD}
+  CARD_ORIGIN: ${CARD_ORIGIN:?missing HTTPS origin}
+
+services:
+  application-service:
+    ports: !reset []
+    environment:
+      COOKIE_SECURE: "true"
+      DEMO_CANDIDATE_PASSWORD: ${DEMO_CANDIDATE_PASSWORD:?required}
+  exam-service:
+    ports: !reset []
+  evaluation-service:
+    ports: !reset []
+  publication-service:
+    ports: !reset []
+  web:
+    ports: !reset []
+    networks: [default, edge]
+  https:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    depends_on:
+      web: {condition: service_healthy}
+    networks: [edge]
+    ports: ["80:80", "443:443"]
+    environment:
+      CARD_ORIGIN: ${CARD_ORIGIN:?required}
+    volumes:
+      - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls-data:/data
+      - tls-config:/config
+
+networks:
+  edge:
+volumes:
+  tls-data:
+  tls-config:
