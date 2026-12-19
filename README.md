@@ -202,3 +202,16 @@ Reviewer API under /api/evaluation/review/marks/{exam} accepts POST with run UUI
 Run `docker compose up --build -d`. As reviewer, prepare a **new** 60-sheet merit fixture, score, revise with a reason and wait for the final preview. Select a future local minute and schedule once. Sign in as candidate@example.test with the local password above. My results polls every five seconds. Look for the matching synthetic exam and expand the explanation. Older fixtures did not link the seeded account. Only reviewers can preview explanations before release.
 
 Run `docker compose run --rm publication-tests`. Inspect `docker compose logs --tail 20 publication-worker`. This demo supports **at most 500 allocated candidates per exam**. Publication requires a complete final calculation and a separate reviewer schedule.
+
+## Scenario 12 and result load
+
+From PowerShell in the repository root with one scoring worker, run:
+
+```powershell
+docker compose up --build -d
+docker compose run --rm --no-deps publication-tests
+./scenarios/scenario12.ps1
+docker compose run --rm --no-deps result-load
+```
+
+The wrapper includes the publication integration test, creates a fresh release, stops only evaluation-service and scoring-worker, tests through Nginx, restores both in finally and repeats online. The standalone last command needs a previously released fixture. Keep the host awake. If the host process is forcibly lost, run `docker compose start evaluation-service scoring-worker`. See docs/operations.md before deployment. Scoring is limited to 500 allocated candidates per exam.

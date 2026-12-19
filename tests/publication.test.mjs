@@ -78,12 +78,31 @@ test('sealed projection, release boundary, ownership, immutable history and revi
   assert.ok(Number.isFinite(result.explanation.normalizationDelta))
   assert.equal(await read(mine+'?candidate='+me.id,other),undefined)
   await assert.rejects(db.result.updateMany({where:{edition:id},data:{cents:1}}),/Immutable result history/)
+  if(process.env.SCENARIO12==='1'){
+    const ids=live.merit.map(m=>m.candidate)
+    const frozen=new TestClock(at-1)
+    for(const instant of [at-1,at]){
+      for(const c of ids){
+        const rows=await publication.lookup(c,frozen)
+        const own=rows.filter(x=>x.exam===exam)
+        assert.equal(own.length,instant===at?1:0)
+        if(own.length){
+          const m=live.merit.find(x=>x.candidate===c)
+          assert.deepEqual([own[0].version,own[0].cents,own[0].rank],[2,m.cents,m.rank])
+        }
+      }
+      frozen.advance(1)
+    }
+    console.log('All 60 identities gated at T-1 ms and matched at T')
+    console.log('RESULT_FIXTURE '+Buffer.from(JSON.stringify(result)).toString('base64'))
+  }
   const next=await call(origin,reviewer,command(3),202)
   await completed(next.id)
   await wait(()=>db.edition.findUnique({where:{id:next.id}}))
-  await call(schedule(next.id),reviewer,{releaseAt:new Date(at+60000).toISOString()},201)
+  const interval=process.env.SCENARIO12==='1'?600000:60000
+  await call(schedule(next.id),reviewer,{releaseAt:new Date(at+interval).toISOString()},201)
   assert.equal((await read(mine,me)).version,2)
-  clock.advance(60000)
+  clock.advance(interval)
   await project({...event,eventId:randomUUID()})
   assert.equal((await read(mine,me)).version,3)
   assert.equal(await db.result.count({where:{edition:id}}),60)

@@ -98,6 +98,7 @@ services:
     volumes: [runtime:/app/runtime:ro, photo-access:/app/photo-access:ro, card-auth:/app/card-auth:ro]
     depends_on:
       gateway: {condition: service_healthy}
+      bucket-init: {condition: service_completed_successfully}
       db-init: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
@@ -105,6 +106,7 @@ services:
     environment:
       <<: *env
       SERVICE: application-service
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
       PORT: 4001
       DATABASE_URL: postgresql://application:${APPLICATION_PASSWORD:-demo-application}@postgres:5432/application_db?connect_timeout=2
 
@@ -409,6 +411,13 @@ services:
       scoring-worker: {condition: service_started}
       publication-worker: {condition: service_started}
     command: ["node","--test","tests/publication.test.mjs"]
+
+  result-load:
+    image: node:22.20.0-bookworm
+    profiles: [test]
+    user: node
+    volumes: ["./load-tests:/bench:ro"]
+    command: ["node","/bench/results.mjs"]
 
 volumes:
   pub-key:

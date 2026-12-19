@@ -43,3 +43,24 @@ Each replica consumes ready events (prefetch eight) and claims one campaign at a
 ## Publication
 
 Monitor publication-worker, the calculation queue and dead letters. Evaluation must be available to import an edition and authorize its schedule. After scheduling, lookup requires publication storage, application session validation and an accurate UTC clock. A scheduled version cannot be edited. No peak result-load measurement has been made.
+
+## Local release load · 19 December 2026
+
+Run `./scenarios/scenario12.ps1` after startup. For online-only replay use `docker compose run --rm --no-deps result-load`. Five authenticated sessions for the one linked seeded candidate shared by bounded concurrent clients, plus a separate non-owner privacy probe. GET /api/publication/mine through Nginx, response body compared to the released record. Times include body reads. Each phase has a 90 s launch budget, 8 s request timeout and 2,100-request cap.
+
+| Scoring | Clients | Requests | Seconds | RPS | p50/p95/p99 ms |
+|---|---:|---:|---:|---:|---|
+| Off |10|300|1.557|192.7|50/64/71|
+| Off |50|300|1.439|208.5|228/274/276|
+| Off |100|500|1.998|250.3|367/449/455|
+| Off |200|1000|3.652|273.8|708/774/780|
+| On |10|300|1.153|260.1|37/51/65|
+| On |50|300|1.076|278.8|165/196/201|
+| On |100|500|1.783|280.4|347/386/394|
+| On |200|1000|3.592|278.4|684/762/768|
+
+Zero HTTP errors, transport errors, timeouts and wrong responses across all eight completed stages. An earlier interrupted run recorded 94 online mismatches after a 24-minute gap crossed the scheduled v3 release while expecting v2. The unchanged rerun used a fresh fixture. Earlier Docker samples peaked at 137.54% CPU / 90 MiB for publication and 98.17% / 165.8 MiB for application. These were not synchronized with the final stages. Online throughput plateaued after 50 clients as latency rose. Per-request session validation and database reads warrant profiling. No single limiting resource was isolated. 2,000,000/hour averages 555.6/s. Best short run reached 50.5% of that. No production peak claim.
+
+### Deployment gates
+
+Only local Compose exists. Linux containers need Docker Compose v2, compatible image architecture and persistent volumes. Keep database, queue, Redis and object ports private. Only front the loopback web port (5173) with a trusted TLS proxy. Never forward loopback APIs 4001–4004. Set COOKIE_SECURE=true and CARD_ORIGIN to the HTTPS origin before creating campaigns. Existing QR codes retain their old origin. Replace all example passwords before first initialization. Keep generated volume keys private. Demo candidate access is shared, reviewer access requires the local reviewer credential, simulator controls require admin, and internal and gateway callback paths are now blocked on the web proxy. Isolate the demo, restrict reviewer access, rate-limit public traffic and review synthetic account seeding. Verify or replace digest-pinned community netvark MinIO and mc builds before hosting. Production TLS, secret provisioning, Linux host sizing and peak testing remain outstanding.

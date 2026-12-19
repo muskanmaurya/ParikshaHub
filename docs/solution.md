@@ -64,7 +64,7 @@ Numbers follow the assessment. Assumptions below need validation.
 | 9 | 12k paid objections and one refund per upheld item | NOT IMPLEMENTED |
 | 10 | Three changed answers and one drop, rescore, renormalise and explain differences | PASS (Step 8, three shifts) |
 | 11 | Crash during 300k rescores and recover | NOT IMPLEMENTED |
-| 12 | Simultaneous timed peak release with scoring offline | NOT IMPLEMENTED |
+| 12 | Simultaneous timed peak release with scoring offline | PARTIAL (scaled outage verified) |
 | 13 | 900k SMS workload, rate cap, silent drops, fallback and channel deduplication | NOT IMPLEMENTED |
 | 14 | Correct one shift, rerank and reach department offline for a day | NOT IMPLEMENTED |
 | 15 | Late reordered attendance and absent-sheet conflict | NOT IMPLEMENTED |
@@ -249,3 +249,7 @@ Reviewer GET /api/publication/admin/{exam} lists editions. POST /api/publication
 No timed background mutation is needed. The API release boundary is exact, while the UI refreshes every five seconds. Session validation still depends on application-service. The scoring limit is 500 candidates, with reviewer-attested or synthetic attendance. Peak availability and Scenario 12 remain unverified.
 
 Step 9 integration passed with 60 rows per edition. An isolated HTTP router using TestClock hid results at T minus 1 ms and released them at T. Another candidate saw no rows for this exam. Revised explanations matched. Replaying version 2 could not replace version 3. The original evaluation explanation route is now reviewer-only.
+
+## Scenario 12
+
+“Results go live at the announced minute, for everyone at once. Lookups keep working at peak even with the scoring services stopped.” Run `./scenarios/scenario12.ps1` after startup. The publication test verified all 60 roster IDs with an injected clock at T−1 ms and T, rejected incomplete and provisional scheduling, verified immutable versions and owner access. Both scoring containers exited at 18:22:15 UTC on 19 December 2026. The live owner lookup hid the result before 18:24 UTC and returned the expected version 2, rank, normalized marks and explanation at T+139 ms. A different authenticated user received no result. Both containers remained stopped throughout offline load and were restarted. The 500-candidate scoring limit remains. Full peak unverified, see operations.
