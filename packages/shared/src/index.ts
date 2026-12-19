@@ -95,3 +95,6 @@ export function start(app: express.Express, disconnect: () => Promise<void>) {
   process.once('SIGTERM', stop)
   process.once('SIGINT', stop)
 }
+
+export * from './events'
+export * from './rabbit'

@@ -5,6 +5,8 @@
 !services/**
 !apps/**
 !infrastructure/**
+!workers/*.mjs
+!tests/*.mjs
 **/node_modules
 **/dist
 **/generated

@@ -7,3 +7,26 @@ datasource db {
   provider = "postgresql"
   url = env("DATABASE_URL")
 }
+
+model OutboxEvent {
+  eventId     String    @id @db.Uuid
+  envelope    Json
+  routingKey  String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  publishedAt DateTime? @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  nextAttempt DateTime  @default(now()) @db.Timestamptz(3)
+  lastError   String?
+  claim       String?   @db.Uuid
+  leaseUntil  DateTime? @db.Timestamptz(3)
+
+  @@index([publishedAt, nextAttempt, createdAt])
+}
+
+model ProcessedEvent {
+  consumer    String
+  eventId     String   @db.Uuid
+  processedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([consumer, eventId])
+}

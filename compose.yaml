@@ -136,6 +136,81 @@ services:
       <<: *check
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
 
+  application-relay:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      application-service: {condition: service_healthy}
+    environment:
+      SERVICE: application-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://application:${APPLICATION_PASSWORD:-demo-application}@postgres:5432/application_db?connect_timeout=2
+    command: ["node", "workers/run.mjs", "relay"]
+
+  exam-relay:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      exam-service: {condition: service_healthy}
+    environment:
+      SERVICE: exam-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+    command: ["node", "workers/run.mjs", "relay"]
+
+  evaluation-relay:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      evaluation-service: {condition: service_healthy}
+    environment:
+      SERVICE: evaluation-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://evaluation:${EVALUATION_PASSWORD:-demo-evaluation}@postgres:5432/evaluation_db?connect_timeout=2
+    command: ["node", "workers/run.mjs", "relay"]
+
+  publication-relay:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      publication-service: {condition: service_healthy}
+    environment:
+      SERVICE: publication-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://publication:${PUBLICATION_PASSWORD:-demo-publication}@postgres:5432/publication_db?connect_timeout=2
+    command: ["node", "workers/run.mjs", "relay"]
+
+  probe-worker:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      application-service: {condition: service_healthy}
+    environment:
+      SERVICE: application-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://application:${APPLICATION_PASSWORD:-demo-application}@postgres:5432/application_db?connect_timeout=2
+      PREFETCH: ${PREFETCH:-1}
+      CONCURRENCY: ${CONCURRENCY:-1}
+      RETRY_MS: ${RETRY_MS:-1000,5000,30000}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-4}
+    command: ["node", "workers/run.mjs", "probe"]
+
+  tests:
+    image: parikshahub-api:local
+    pull_policy: never
+    profiles: [test]
+    depends_on:
+      application-service: {condition: service_healthy}
+    environment:
+      SERVICE: application-service
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      DATABASE_URL: postgresql://application:${APPLICATION_PASSWORD:-demo-application}@postgres:5432/application_db?connect_timeout=2
+    command: ["node", "--test", "tests/events.test.mjs"]
 volumes:
   pg:
   broker:

@@ -1,0 +1,54 @@
+# Event transport
+
+The only current subscriber is the infrastructure probe. Domain events and department callbacks are future work.
+
+## Contract
+
+```json
+{
+  "eventId": "9cff111d-756e-4cf4-bc27-7872da378e58",
+  "eventType": "infra.probe",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-19T12:00:00.000Z",
+  "producer": "application-service",
+  "correlationId": "demo-run-01",
+  "payload": { "label": "local check" }
+}
+```
+
+Use a new UUID once per logical event. Copy the request correlation ID across the workflow. Use optional causationId (parent event UUID), aggregateId (nonempty string) and aggregateVersion (nonnegative integer) when applicable. occurredAt uses UTC ISO 8601 with Z. Inject systemClock or TestClock and use now().toISOString(). Broker expiry and SQL leases use infrastructure time.
+
+Zod validates the envelope, retaining unknown fields. Payload must be an object. The handler validates the event type and payload before committing. Probe label is a string of at most 100 characters. Malformed envelopes, unsupported versions (anything other than 1) and PermanentFailure go straight to quarantine. Extra probe fields are ignored. No schema translation, aggregate ordering or gap repair yet.
+
+## Routing
+
+| Resource | Role |
+|---|---|
+| ph.events | Durable topic exchange shared by four owner relays |
+| infra.probe.v1 | Exact binding for infra.probe from any owner relay |
+| ph.infra.probe.v1 | Durable quorum queue for probe-worker, using application_db |
+| ph.infra.probe.v1.retry.1000, .retry.5000, .retry.30000 | Private per-consumer delay queues, suffix in milliseconds |
+| ph.infra.probe.v1.dead | Durable quorum quarantine for this consumer |
+
+Name routes domain.action.vN and queues ph.domain.consumer.vN. Add distinct queues for independent subscribers. Scale replicas on the same queue. Declare all required bindings before enabling a producer. Mandatory routing only proves at least one queue matched. A missing second subscriber cannot be detected by confirms alone.
+
+## Durable writes and publication
+
+1. Within the owner's Prisma $transaction, write state then await enqueue(tx, event, routingKey). A thrown error rolls back both. Generate stable event IDs outside retried transactions.
+2. Each owner relay polls its database. A single SQL statement claims up to ten due rows with FOR UPDATE SKIP LOCKED, a UUID token and 120-second lease. The transaction ends before AMQP I/O. Only the current token can complete a row. Stale claims expire. A crash after publish can duplicate delivery.
+3. Publish persistent JSON with mandatory routing on a confirm channel, one outstanding write per channel. Wait for confirmation and drain when required. A returned message overrides a positive confirm. On nack, timeout (5 seconds), disconnect or return, retain the event and record failure. Retry indefinitely at 0.5, 1, 2, 4 seconds and so on up to 60 seconds. Inspect attempts, lastError and nextAttempt for stuck rows. Correct bindings or connectivity to recover. Never purge published history automatically.
+4. Sessions reconnect with exponential delay from 500 ms to 15 seconds plus up to 200 ms jitter. Workers recreate channels, bindings and subscriptions. SIGTERM/SIGINT stop intake and allow current work to finish within 8.5 seconds. Unacknowledged work is recoverable after connection loss.
+
+## Consumer policy
+
+Await db.$transaction(tx => once(tx, stableConsumerName, event, apply)). The composite inbox key is inserted with ON CONFLICT DO NOTHING. Competing transactions wait on PostgreSQL uniqueness. Only the winner runs apply(tx). Throw to roll back both receipt and effect. Resolve only after commit. The worker acknowledges committed work and completed duplicates. The probe records just its receipt.
+
+Transient failures use confirmed mandatory sends through RabbitMQ's default exchange directly to that consumer's retry queue. Preserve body, identifiers and headers. Add ph-original-key, ph-error, ph-failed-at and ph-attempt (one-based destination attempt). Acknowledge the original only after handoff. Failure closes the session and leaves the delivery unacknowledged. A crash after handoff can duplicate work.
+
+Default MAX_ATTEMPTS=4 includes the initial delivery. RETRY_MS=1000,5000,30000 selects fixed TTL queues, reusing the final delay if needed. Quorum retry queues use reject-publish overflow and at-least-once dead-letter forwarding back to the source queue. Main queues use the same protection for broker delivery-limit dead lettering. Broker redeliveries are separate from application attempts. Ensure old delay queues drain before retiring bindings. Permanent or exhausted messages are sent to .dead. Inspect restricted DLQ contents and logs, correct the cause, then replay via a confirmed send to the original consumer queue with the same event and correlation IDs and reset attempt count. Acknowledge the DLQ copy only after success. No automatic redrive.
+
+CONCURRENCY controls serial consumer slots, PREFETCH bounds buffered messages per slot (both default 1). priorityLane adds separate .urgent and .bulk queue and routing suffixes. Assign separate workers to reserve urgent capacity on RabbitMQ 4.1 quorum queues. Running jobs cannot be preempted. No domain priority workers run yet.
+
+## Boundaries
+
+At-least-once delivery does not guarantee exactly-once external effects. Add business uniqueness for different IDs describing the same operation. Use stable vendor keys and reconciliation for money, object writes and notifications. This local single-node broker cannot survive volume loss. Demo AMQP uses shared credentials and plaintext inside Compose. Use TLS, scoped identities, protected DLQ access and monitored backlog before production. Never put secrets or real personal data in events or errors.
