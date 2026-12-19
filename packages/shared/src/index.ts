@@ -98,3 +98,15 @@ export function start(app: express.Express, disconnect: () => Promise<void>) {
 
 export * from './events'
 export * from './rabbit'
+
+import { settings, topology } from './rabbit'
+export const eligibilityQueue=settings.parse({queue:'ph.exam.eligibility.v1',key:'eligibility.confirmed.v1'})
+export const allocationQueue=settings.parse({queue:'ph.exam.allocate.v1',key:'exam.allocation.requested.v1'})
+export const completedQueue=settings.parse({queue:'ph.exam.completed.v1',key:'exam.allocation.completed.v1'})
+export async function prepareAllocationQueues(url:string){
+  const conn=await connect(url,{timeout:5000})
+  try{
+    const channel=await conn.createChannel()
+    for(const q of [eligibilityQueue,allocationQueue,completedQueue])await topology(channel,q)
+  }finally{await conn.close()}
+}

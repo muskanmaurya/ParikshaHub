@@ -67,3 +67,12 @@ footer{text-align:center;border-top:1px solid #d6e1ec;padding:22px 0}
   .between{gap:8px}
   .hero p{font-size:16px}
 }
+.placement{padding:18px 20px;margin-top:20px;border-radius:10px;background:#eff6ff;border-left:4px solid #2165b2}
+.placement h3,.placement p{margin:6px 0}
+.placement code{display:block;font-size:13px;margin-bottom:12px}
+.capacity{max-height:440px;overflow:auto;border:1px solid #dae4ef;border-radius:12px}
+.capacity table{width:100%;border-collapse:collapse;background:white;text-align:left}
+.capacity th{position:sticky;top:0;background:#173961;color:white}
+.capacity th,.capacity td{padding:10px 14px;border-bottom:1px solid #e3ebf5}
+.totals h2{margin:4px 0}
+@media(max-width:600px){.totals{gap:8px}.capacity th,.capacity td{padding:8px;font-size:13px}}

@@ -1,6 +1,6 @@
 # ParikshaHub | Initial design
 
-Planning only. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+Local implementation through allocation. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
 
 ## Derived requirements and architecture
 
@@ -40,7 +40,7 @@ Numbers follow the assessment. Assumptions below need validation.
 
 1. **Finance.** Charge INR 500 once per applicant and exam or record a full eligible waiver. Charge INR 100 per challenged question. Use one gateway key per obligation and one refund key per upheld objection. Deduplicate callbacks. Query uncertain outcomes and quarantine conflicting evidence without charging again. Assume provider idempotency and eventual authoritative reconciliation.
 2. **Capacity.** Enforce unique physical seats per centre and shift. Model ground-floor and scribe resources explicitly. Verify feasibility before activating a complete plan.
-3. **Fairness.** Assume preference rounds 1-3, then application time and stable ID within each round. Use deterministic constrained matching preserving accessible seats with fixed shift and seat order. Require one assignment per eligible candidate in an active snapshot. Atomically switch snapshots. Freeze unaffected assignments on cancellation. Clarify fallback districts, scribe capacity and infeasible demand.
+3. **Fairness.** Assume preference rounds 1-3, then application time and stable ID within each round. Use deterministic preference rounds with reserved accessible inventory and a fixed shift and seat order. Require one assignment per eligible candidate in an active snapshot. Atomically switch snapshots. Freeze unaffected assignments on cancellation. Clarify fallback districts, scribe capacity and infeasible demand.
 4. **Hubs.** Expect 200,000 images nightly across 30 hubs. Persist multipart progress and verify checksums before acceptance. Deduplicate by exam, shift and sheet ID across hubs. Flag conflicting images. Require confirmed attendance before scoring, flag absent conflicts and route unreadable sheets to review. Other sheets proceed. Enforce one score per sheet and scoring version.
 5. **Experts and helpdesk.** Retain image digest, reviewed responses, key version, raw breakdown and normalisation version. Award +1 for any accepted answer, -0.25 for wrong, zero for blank and +1 for dropped questions even if blank. Compute (raw - shift mean) / shift SD * overall SD + overall mean. Assume population SD over confirmed scored candidates and half-up rounding to two decimals at the end. Block zero shift SD pending policy. Rank descending, then fewer wrong, earlier birth date. Confirm residual ties and post assignment policy.
 6. **Chairman versus review backlog.** Freeze expected sheets from reconciled attendance. A final key event starts a durable run. Rescore affected sheets, verify every shift against the final key, recompute global and shift statistics, then ranks and a sealed snapshot. Resume failed stages by run ID. Block incomplete runs including unresolved reviews and alert if late. Gate all reads on shared injected time and active release metadata, including cache hits. Assume provisional comparisons remain private until authorized release. Size for 2 million first-hour lookups (about 556/s average) with scoring offline.
@@ -54,7 +54,7 @@ Numbers follow the assessment. Assumptions below need validation.
 | ID | Acceptance target | Status |
 |---|---|---|
 | 1 | Payment timeout and duplicate success, one an hour late | PASS (Step 4, simulated hour) |
-| 2 | 900k accessible assignments, capacity and identical rerun | NOT IMPLEMENTED |
+| 2 | 900k accessible assignments, capacity and identical rerun | PASS (Step 5, two full runs) |
 | 3 | 900 displaced three days before exam, minimal moves, revoke, reissue and notify once | NOT IMPLEMENTED |
 | 4 | 900k background cards, kill midway, no gaps or duplicates | NOT IMPLEMENTED |
 | 5 | Photo change prioritizes just one replacement | NOT IMPLEMENTED |
@@ -88,7 +88,7 @@ Step 4 adds candidate and fee tests. No load measurements or public deployment y
 - **RabbitMQ.** Topic bindings decouple subscribers. Quorum queues provide durable retry forwarding and manual acknowledgement with bounded prefetch. The single-node demo has no host failover.
 - **Transactional outbox.** A direct network send cannot commit atomically with PostgreSQL. Save the envelope in the same transaction and relay after commit. Expiring claims avoid network waits inside SQL locks. Retain published history.
 - **Idempotent consumers.** A process may die between broker confirmation and updating the outbox or between SQL commit and acknowledgement. A unique inbox key and the effect share one transaction. Duplicate delivery is expected.
-- **Independent workers.** Scale relays and consumers separately from HTTP traffic and reserve distinct urgent queues for future work. Only the probe consumer is active today.
+- **Independent workers.** Scale relays and consumers separately from HTTP traffic and reserve distinct urgent queues for future work. Separate payment and allocation workers now run alongside the probe.
 - **External effects.** Local SQL cannot prove what a vendor did after a timeout. Require provider operation keys, queryable outcomes and reconciliation before claiming stronger guarantees.
 
 See [events](events.md) for transport semantics. AI assisted the implementation and integration tests. These infrastructure checks do not cover business invariants or scenario 17.
@@ -118,3 +118,55 @@ The assessment on page 4 says “An applicant pays. The gateway times out, then 
 - Nine candidate tests and eighteen transport tests passed with zero skips. Eight simultaneous initiations returned one operation. Rollback, stale callbacks, conflicting responses, waiver, private image access, malformed uploads and cutoff boundaries were exercised. Separate recovery script stopped the payment worker before initiation and verified one debit and posting after restart. This is distinct from the transport suite's SIGKILL test.
 - Browser verification used a fresh synthetic registration, saved preferences, uploaded the generated demo photo, reviewed and submitted, observed pending then paid, refreshed and signed back in to verify the dashboard. Mobile viewport and browser upload via native file chooser were not separately exercised.
 - AI assisted implementation, documentation and test execution. Review still needed for production security and unimplemented scenarios.
+
+## Step 5 | Examination centre allocation
+
+Scenario 2 (page 5) says “Allocation runs for 9 lakh applicants. No centre is overfilled, every accessibility need is met, and running it again gives an identical result.” The controller also requires fair, reproducible allocation, ground-floor seats and scribes. Invariants 2 and 3 apply per centre and shift and per active candidate. Invariant 10 limits candidate reads. The brief specifies three district preferences, application time, 450 centres of 200–1,200 seats, 30 districts and three shifts over two days. It gives no runtime threshold, required random seed, fallback order, accessibility quotas or residual tie-breaker.
+
+### Input and authority
+
+- Assume a submitted PAID or WAIVED application is eligible. Use submission time rather than account creation or payment time. Each immutable eligibility event includes a full snapshot. Application-service imports existing terminal applications at startup from its own records. Exam-service applies newer versions transactionally with the inbox. Gaps across non-eligibility transitions are harmless for full snapshots. The projection is eventually consistent. Wait for expected intake before triggering. There is no global registration-close barrier, revocation workflow or automatic rerun after later events.
+- Exam-service owns Examination, Eligible, Centre, AllocationRun, Inventory and Decision in migration 202612190003_allocation. The district is a bounded integer on the centre. The slot code is centre times ten plus shift. Shifts 1 and 2 are day one, 3 is day two. Each centre has the same configured capacity each shift. The run copies all three slot inventories. Reviewer edits change the next inventory only.
+- Application-service authenticates the forwarded session through /me. No grant comes from a role header. Candidate queries are limited to the session's account and current demo examination. The reviewer sees counts and identifiers without photos, names or payment references.
+
+### Deterministic policy preference-rounds-v1
+
+1. Sort by submission UTC milliseconds then application UUID lexical order. UUIDs are stable business identities for this input, independent of storage position or run ID. Process everyone for choice one, then remaining applicants for choice two and then three. A first choice beats an earlier applicant's second choice. No randomness or seed.
+2. For each district, group seat ranges by type, then centre, shift and ascending seat number. Assume numbered seats 1 through scribes include a scribe and ground access, up to ground are ground-floor and the rest ordinary. Scribe requests always use the combined resource. This suite models the scribe as reserved support capacity, without a second candidate seat.
+3. Try the least specialized compatible range first. A flexible applicant can use a ground seat only if remaining ground capacity exceeds outstanding ground demand. The same reserve applies to scribes. This works with the nested accessibility categories and the unrestricted fallback below. It does not model arbitrary combinations of accommodations.
+4. After preference rounds, try any district in ascending numeric order. This is an explicit demo assumption pending board approval. Store PREFERENCE_1/2/3, FALLBACK or NO_COMPATIBLE_SEAT. No compatible capacity produces an INCOMPLETE run and no active switch. The algorithm is greedy. It does not globally maximize preference satisfaction or minimize travel.
+5. Sorting costs O(N log N + S log S) for N candidates and S centre-shifts. Seat cursors advance monotonically. Three preference passes plus fallback cost O(N × D + S) with D = 30 districts. Memory is O(N + S) for the fixed district set. No database calls occur in the pure allocation loop.
+
+### Versioning and failure boundaries
+
+- Each reviewer UUID identifies an idempotent request per exam. The exam row lock serializes version creation, a partial unique index limits each exam to one outstanding job, and the outbox atomically records its request. The durable consumer activates a READY job via the inbox. One allocation-worker can process one large job at a time and replicas can claim different jobs with SKIP LOCKED.
+- Claims expire after 120 seconds, renewed between bounded batches. At most three compute attempts use separate attempt numbers. A late worker cannot finalize after losing its attempt. A SQL constraint makes a candidate and physical seat unique per run attempt. The composite inventory foreign key and seat range checks prevent capacity overrun. Earlier staged attempts stay isolated.
+- Read the eligible projection in keyset pages. Stage decisions in batches of 15,000 with the full input tuple [application, candidate, submittedMs, qualifiedMs, preferences, ground, scribe, version, stage]. A revision fence under the examination lock rejects intervening eligibility or capacity changes. A failed attempt's partial rows are diagnostic only. Only the current completed attempt is active. The previous active pointer survives failure or shortage. Completion, activation and the completion event commit together.
+- The input SHA-256 covers the algorithm version, sorted inventory tuples and sorted candidate snapshots. The isolated exam namespace, run UUID, worker times and database insertion order do not enter it. Output hashes newline-delimited application UUID, candidate UUID, slot × 2048 + seat and preference rank, separated by pipes in the same stable candidate order. Fallback rank is 4 and unallocated code/rank are zero. A second implementation in PostgreSQL recomputes the persisted full-run output. Keep the algorithm version with the snapshot for replay. Historical run inspection is supported, not a separate replay UI.
+
+### Executed full-scale evidence
+
+The dedicated runner imported complete synthetic eligibility facts in 30,000-row batches through the exam-owned fixture. It bypassed individual fee requests and 900,000 broker messages. Separate live API tests exercised paid, waived, unpaid and draft behavior across RabbitMQ. The fixture used deterministic identifiers, tied timestamps and skewed first choices. Each of 450 centres had 700 seats per shift, including 90 ground-floor places with 30 scribe-enabled. Total capacity was 945,000 over 1,350 centre-shifts.
+
+| Metric | Version 1 | Version 2 |
+|---|---:|---:|
+| Eligible / assigned | 900,000 / 900,000 | 900,000 / 900,000 |
+| Unallocated / overfilled slots | 0 / 0 | 0 / 0 |
+| Duplicate candidate, application or seat | 0 | 0 |
+| Ground requests including scribes / scribe requests | 89,493 / 21,951 | 89,493 / 21,951 |
+| Unmet accessibility / preference label errors | 0 / 0 | 0 / 0 |
+| Fallback placements | 22,500 | 22,500 |
+| Read and parse | 11.331 s | 7.956 s |
+| Allocation including canonical hashes | 5.251 s | 9.812 s |
+| Decision persistence | 46.678 s | 39.306 s |
+| Request to observed completion including polling | 65.039 s | 59.087 s |
+| Worker process lifetime peak RSS | 760,308 KiB | 818,224 KiB |
+
+Fixture preparation including login took 31.289 s. Total including both runs, polling and independent SQL checks was 174.565 s. Both versions matched.
+
+- Input SHA-256 `d55bacc2e00333e3c03ebbab47ebae8521564e8a5e47f49d455263fb2c6ed421`
+- Output SHA-256 `066875a9a30e48d2fd58481794f07e34bdd3251a7e0ad537d17a65f13cca9d79`
+
+This measures the local Docker stack. Persistence dominated. Retaining snapshots consumes disk on every rerun. The recovery test injected an expired RUNNING lease and one staged decision. It did not kill the full-scale worker. The smaller capacity-shortage case allocated 82 of 90 and preserved the last complete version. AI assisted the implementation and tests.
+
+Final regression checks passed 18 infrastructure, 9 candidate/payment and 6 allocation tests with zero skips. The independent Scenario 1 command again confirmed two receipts and a single 50,000-paise entry. Browser verification on board-demo moved from awaiting allocation to 27/27 active seats twice with identical checksums. A candidate requesting ground access and a scribe saw first-choice District 3, Centre 31, day 1, shift 1, seat 1 in version 2. This small portal demonstration is separate from the full-volume runner.

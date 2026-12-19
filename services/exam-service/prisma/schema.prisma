@@ -1,11 +1,11 @@
 generator client {
   provider = "prisma-client-js"
-  output = "../generated/client"
+  output   = "../generated/client"
 }
 
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 model OutboxEvent {
@@ -29,4 +29,103 @@ model ProcessedEvent {
   processedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([consumer, eventId])
+}
+
+model Examination {
+  id       String          @id
+  revision Int             @default(0)
+  active   String?         @unique @db.Uuid
+  centres  Centre[]
+  eligible Eligible[]
+  runs     AllocationRun[]
+}
+
+model Centre {
+  exam     String
+  owner    Examination @relation(fields: [exam], references: [id])
+  code     Int
+  district Int
+  capacity Int
+  ground   Int
+  scribes  Int
+
+  @@id([exam, code])
+}
+
+model Eligible {
+  exam        String
+  owner       Examination @relation(fields: [exam], references: [id])
+  application String      @db.Uuid
+  candidate   String      @db.Uuid
+  submitted   DateTime    @db.Timestamptz(3)
+  qualified   DateTime    @db.Timestamptz(3)
+  version     Int
+  stage       String
+  preferences Int[]
+  ground      Boolean
+  scribe      Boolean
+
+  @@id([exam, application])
+  @@unique([exam, candidate])
+}
+
+model AllocationRun {
+  id          String      @id @default(uuid()) @db.Uuid
+  exam        String
+  owner       Examination @relation(fields: [exam], references: [id])
+  version     Int
+  request     String      @db.Uuid
+  correlation String
+  state       String      @default("QUEUED")
+  algorithm   String
+  revision    Int
+  attempt     Int         @default(0)
+  lease       DateTime?   @db.Timestamptz(3)
+  created     DateTime    @default(now()) @db.Timestamptz(3)
+  started     DateTime?   @db.Timestamptz(3)
+  finished    DateTime?   @db.Timestamptz(3)
+  input       String?
+  output      String?
+  total       Int         @default(0)
+  allocated   Int         @default(0)
+  metrics     Json?
+  error       String?
+  slots       Inventory[]
+
+  @@unique([exam, version])
+  @@unique([exam, request])
+  @@unique([exam, id])
+  @@index([state, lease])
+}
+
+model Inventory {
+  run        String        @db.Uuid
+  allocation AllocationRun @relation(fields: [run], references: [id])
+  slot       Int
+  district   Int
+  capacity   Int
+  ground     Int
+  scribes    Int
+  seats      Decision[]
+
+  @@id([run, slot])
+  @@unique([run, slot, capacity, ground, scribes])
+}
+
+model Decision {
+  run         String     @db.Uuid
+  attempt     Int
+  candidate   String     @db.Uuid
+  application String     @db.Uuid
+  snapshot    Json
+  slot        Int?
+  seat        Int?
+  capacity    Int?
+  ground      Int?
+  scribes     Int?
+  reason      String
+  inventory   Inventory? @relation(fields: [run, slot, capacity, ground, scribes], references: [run, slot, capacity, ground, scribes])
+
+  @@id([run, attempt, candidate])
+  @@unique([run, attempt, slot, seat])
 }

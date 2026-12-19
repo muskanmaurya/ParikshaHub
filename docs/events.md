@@ -1,6 +1,6 @@
 # Event transport
 
-The only current subscriber is the infrastructure probe. Domain events and department callbacks are future work.
+Active subscriptions cover infrastructure probes, candidate fee reconciliation, eligibility and allocation. Department callbacks remain future work.
 
 ## Contract
 
@@ -72,4 +72,18 @@ application-service commits a History row, increments Application.version and in
 
 payment-worker binds candidate.# to durable quorum queue ph.candidate.reconciliation.v1, with the standard .retry.1000, .retry.5000, .retry.30000 and .dead suffixes. The relay retains publications when this binding is not ready. The worker records inbox receipts for all these transitions. Only payment.requested activates the persistent reconciliation job in the same transaction as its receipt. Delayed activation is conditional on a pending, inactive payment. Replayed jobs retain a stable reference. A separate loop in that worker claims due work for 15 seconds. It polls unresolved operations every three seconds, independently of bounded broker handoff retries.
 
-Future exam-service integration should bind its own queue before accepting eligible events (application.waived or payment.succeeded) and obtain required applicant data through an authorized owner interface or snapshot. No allocation consumer exists yet.
+Allocation uses the dedicated complete snapshot below. The payment queue remains independent.
+
+## Exam integration v1
+
+All routes use ph.events. Application and exam startup declare the bindings before serving requests. The allocation worker reasserts subscription topology on reconnect. Each subscriber uses the standard inbox and retry/DLQ policy. Correlation IDs pass from application transition or reviewer request through the outbox.
+
+| Routing key | Producer → durable quorum queue | Meaning |
+|---|---|---|
+| eligibility.confirmed.v1 | application-service → ph.exam.eligibility.v1 | Full eligible application projection |
+| exam.allocation.requested.v1 | exam-service → ph.exam.allocate.v1 | Inbox transaction moves a queued job to READY |
+| exam.allocation.completed.v1 | exam-service → ph.exam.completed.v1 | Durable handoff for future card generation. No card consumer in Step 5 |
+
+Event types are routing keys without the .v1 suffix. Eligibility aggregateId is application UUID and aggregateVersion is the owner version. Payload contains exam, application, candidate, submitted and qualified UTC timestamps, three ordered integer preferences, ground and scribe booleans and PAID or WAIVED stage. No photo, name, secret or amount. The one terminal eligibility event uses the application UUID as its stable event ID. Existing eligible records without this ID get an outbox event at startup. Older and equal snapshots cannot replace newer data. Versions may skip unrelated application transitions because the payload is complete. Eligibility revocation is outside this slice and would require a new version and event ID.
+
+Both allocation payloads contain exam, run UUID and integer version. The completed payload adds output (canonical SHA-256). Aggregate ID is exam, version is allocation version, and the two event types carry distinct event IDs. The completion event commits with activation only. Its queue keeps run references for later use. Future workers must check the active version and retrieve that version's immutable inventory and decisions through exam-service. No per-candidate fan-out yet.

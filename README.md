@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 4.** Candidate applications and simulated fees are operational locally. Scenario 1 passed. The other 17 assessment scenarios remain unimplemented.
+**Step 5.** Local candidate applications, fee reconciliation and deterministic seat allocation. See docs/solution.md for measured scenario results.
 
 ## Local startup
 
@@ -12,7 +12,7 @@ From the repository root with Docker and Compose v2 or newer running Linux conta
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe and payment workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment and allocation workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -30,7 +30,7 @@ Stop with `docker compose down`. Named volumes persist. Reuse the startup comman
 - apps/web contains React and Vite. Nginx serves the compiled page and proxies API requests.
 - services contains four independently started APIs, each with its own Prisma schema, generated client and PostgreSQL role. packages/shared provides HTTP lifecycle, validation, Pino logging, correlation and probe helpers.
 - infrastructure holds database and private bucket initialization plus proxy configuration. PostgreSQL, Redis, RabbitMQ with management and MinIO use the Compose network without host port mappings.
-- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. simulators contains the payment gateway. scenarios contains the Scenario 1 runner. Load testing is future work.
+- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. simulators contains the payment gateway. scenarios contains the Scenario 1 and 2 runners. Load testing is future work.
 
 Defaults in .env.example are disposable local demo values. Override via ignored .env before first initialization. Use URL-safe values. Existing database and broker credentials do not rotate on restart. Never reuse these defaults in production or expose this stack publicly.
 
@@ -38,7 +38,7 @@ Defaults in .env.example are disposable local demo values. Override via ignored 
 
 Use Node 22.20 and npm 10. Run `npm ci`, `npm run generate`, `npm run typecheck` and `npm run build` in order. Root `npm run dev` runs Compose in the foreground. To edit the landing page alone use `npm run dev -w apps/web` on a free port. API proxying is configured in Compose.
 
-Each service deploys its own OutboxEvent and ProcessedEvent migration. Only application-service has candidate business tables. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
+Each service deploys its own OutboxEvent and ProcessedEvent migration. Application records belong to application-service. Eligibility projections and allocations belong to exam-service. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
 
 See [solution and scenario status](docs/solution.md) and [engineering guidance](AGENTS.md).
 
@@ -111,3 +111,33 @@ The reviewer UI identifies the account. Fault controls are API-only. Prefix the 
 | POST /gateway/callback | Internal simulator HMAC over raw JSON. Browser credentials cannot authorize this endpoint |
 
 Modes are success (default), failed, pending, timeout and conflict. Configure before initiating the fee. For pending send SUCCESS or FAILED after acceptance. For timeout, wait for UNKNOWN before sending SUCCESS twice. For conflict, send SUCCESS to produce a contradictory FAILED query. Stale PENDING and FAILED callbacks can be sent after success to verify terminal behavior. Advance is seconds on that operation only. No public clock controls or real gateway are involved.
+
+## Examination allocation
+
+Start with `docker compose up --build -d`. The existing reviewer account and password retrieval command are under Reviewer API above. No manual database setup is needed.
+
+1. Complete a synthetic paid application or submit one configured for a full waiver. Sign out. Import of older paid and waived applications runs when application-service starts.
+2. Sign in as reviewer@example.test, refresh until the eligible count reflects the new application, then select **Run allocation**. This creates a new version for board-demo. Wait for COMPLETED and check active seats, centre utilization, and both SHA-256 values. Run again without changing inputs to compare versions. A new eligible event or capacity edit during a run can invalidate it. Refresh and start a new version if inputs change.
+3. Sign back in as the same candidate. The dashboard displays the active centre, district, day, shift and seat. An incomplete run does not replace an earlier active allocation.
+
+From the running stack, execute these separately. A full run creates two sets of 900,000 decisions and retains historical evidence. Allow several minutes and several GB of free disk per execution.
+
+```sh
+docker compose run --rm allocation-tests
+docker compose run --rm scenario2
+docker compose logs --tail 20 allocation-worker
+```
+
+The first command runs focused integration and algorithm tests, including live paid and waived application events. The second generates a unique synthetic examination, populates eligible facts in batches, runs two allocations through the reviewer API and broker, and independently checks persisted decisions. Neither requires host Node. They leave board-demo assignments intact. The eligibility tests create fresh board-demo candidates.
+
+### Exam API
+
+The portal uses /api/exam. Supply the existing login cookie. Mutations require JSON and X-Portal: 1. Exam-service verifies the session via application-service /me, ignoring client role headers. GET /mine returns only the authenticated candidate's board-demo placement. All paths below require a reviewer and start with /admin/{exam}, usually /admin/board-demo.
+
+| Method and path | Behavior |
+|---|---|
+| GET / | Current projection count, configured centres, active utilization and ten recent runs |
+| PUT /centres/{code} | Set capacity, ground and scribes as integers per shift for future snapshots. Example body {"capacity":700,"ground":90,"scribes":30} |
+| POST /runs | Pass a fresh UUID in the request field. Reuse it for retries. A different trigger while a job is outstanding returns 409 |
+| GET /runs/{id} | State, attempt, version, checksums, counts, timing and error |
+| GET /runs/{id}/decisions | Inspect up to 50 completed or incomplete decisions. Filter with candidate UUID, unallocated=1 or after UUID. Slot is centre code times ten plus shift |

@@ -1,4 +1,5 @@
-import { start } from '@parikshahub/shared'
+import { importExisting } from './domain'
+import { prepareAllocationQueues, start } from '@parikshahub/shared'
 import { app, disconnect, seed } from './app'
 
-seed().then(() => start(app, disconnect))
+prepareAllocationQueues(process.env.AMQP_URL!).then(seed).then(importExisting).then(() => start(app, disconnect))

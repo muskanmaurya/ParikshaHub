@@ -1,3 +1,4 @@
+import {AllocationDashboard,PlacementCard} from './Allocation'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -140,10 +141,11 @@ function Portal(){
       <label>Password<input type="password" name="password" minLength={10} maxLength={128} placeholder="At least 10 characters" autoComplete={page==='login'?'current-password':'new-password'} required/></label>
       <button disabled={busy}>{busy?'Please wait…':page==='login'?'Sign in':'Create account'}</button>
       <a href={page==='login'?'#register':'#login'}>{page==='login'?'Create a new account':'Already registered? Sign in'}</a></form></article>}
-    {page==='admin'&&<article><h2>Reviewer access</h2><p>Demo controls are available through the authenticated reviewer API. See README for instructions.</p></article>}
+    {page==='admin'&&<AllocationDashboard/>}
     {page==='dashboard'&&<><small>Candidate dashboard</small><h2>{p?'Welcome, '+p.name:'Your application'}</h2><p>{user?.email}</p>
       <article><div className="between"><h3>{exam?.title}</h3>{a&&badge}</div>
       {a?<>{summary}<p>Application ID · {a.id}</p></>:<p>No application yet. Save your details to start a draft.</p>}
+      {(a?.stage==='PAID'||a?.stage==='WAIVED')&&<PlacementCard/>}
       <p>Submit by {exam&&date(exam.closes)}</p>
       {action(!a?'Start application':draft?'Continue application':next==='payment'?'Pay examination fee':'View status',next)}</article></>}
     {step>=0&&<><a href="#dashboard">← Dashboard</a>{progress}</>}

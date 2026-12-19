@@ -259,6 +259,40 @@ services:
     <<: *runner
     command: ["node","--test","tests/candidate.test.mjs"]
 
+  allocation-worker:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      exam-service: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+    command: ["node","--max-old-space-size=3072","services/exam-service/dist/worker.js"]
+
+  scenario2: &allocation-test
+    image: parikshahub-api:local
+    pull_policy: never
+    profiles: [test]
+    depends_on:
+      allocation-worker: {condition: service_started}
+      exam-relay: {condition: service_started}
+      application-service: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+    volumes: [runtime:/app/runtime:ro]
+    command: ["node","scenarios/two.mjs"]
+
+  allocation-tests:
+    <<: *allocation-test
+    depends_on:
+      allocation-worker: {condition: service_started}
+      exam-relay: {condition: service_started}
+      application-relay: {condition: service_started}
+      payment-worker: {condition: service_started}
+      application-service: {condition: service_healthy}
+    command: ["node","--test","tests/allocation.test.mjs"]
+
 volumes:
   runtime:
   gateway-data:

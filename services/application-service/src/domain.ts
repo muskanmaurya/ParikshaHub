@@ -58,4 +58,35 @@ export async function record(tx: Tx, id: string, transition: string, correlation
     correlationId, aggregateId:id, aggregateVersion:a.version,
     payload:{applicationId:id,examId:a.examId,stage:a.stage,...(paymentId ? {paymentId} : {})}
   }, 'candidate.' + transition + '.v1')
+  if(stage==='PAID'||stage==='WAIVED')await eligibility(tx,id,correlationId)
+}
+
+// The current workflow has exactly one terminal eligibility transition per application.
+// Reuse the application UUID as its one-time eligibility envelope ID for legacy imports.
+export async function eligibility(tx:Tx,id:string,correlationId:string) {
+  const a=await tx.application.findUniqueOrThrow({where:{id},include:{
+    account:{select:{profile:true}},history:{orderBy:{version:'desc'},take:1}
+  }})
+  const p=a.account.profile
+  if(!p||!a.submittedAt||!['PAID','WAIVED'].includes(a.stage))throw Error('Incomplete eligibility')
+  const at=a.history[0]!.at.toISOString()
+  await enqueue(tx,{
+    eventId:id,eventType:'eligibility.confirmed',schemaVersion:1,occurredAt:at,producer:'application-service',
+    correlationId,aggregateId:id,aggregateVersion:a.version,
+    payload:{exam:a.examId,application:id,candidate:a.accountId,stage:a.stage,preferences:a.districts,
+      ground:p.ground,scribe:p.scribe,submitted:a.submittedAt.toISOString(),qualified:at}
+  },'eligibility.confirmed.v1')
+}
+
+export async function importExisting(){
+  for(;;){
+    const batch=await db.$queryRaw<{id:string}[]>`SELECT a.id FROM "Application" a
+      WHERE a.stage IN ('PAID','WAIVED') AND NOT EXISTS
+      (SELECT FROM "OutboxEvent" o WHERE o."eventId"=a.id) LIMIT 100`
+    if(!batch.length)return
+    for(const {id} of batch)await db.$transaction(async tx=>{
+      await lock(tx,id)
+      if(!await tx.outboxEvent.findUnique({where:{eventId:id}}))await eligibility(tx,id,randomUUID())
+    })
+  }
 }
