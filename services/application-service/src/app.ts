@@ -53,6 +53,26 @@ api.use((req,res,next) => {
   res.locals.cid = res.get('x-correlation-id')
   next()
 })
+api.post('/internal/card-sources',express.json({limit:'12kb'}),async(req,res)=>{
+  const given=Buffer.from(req.get('authorization')??'')
+  const secret=Buffer.from('Bearer '+readFileSync('/app/card-auth/key','utf8'))
+  if(given.length!==secret.length||!timingSafeEqual(given,secret))return res.sendStatus(403)
+  const ids=z.array(id).min(1).max(16).parse(req.body)
+  const rows=await db.application.findMany({where:{id:{in:ids},examId,stage:{in:['WAIVED','PAID']}},
+    select:{id:true,version:true,accountId:true,account:{select:{profile:{select:{name:true}}}},photo:true}})
+  if(rows.length!==ids.length)throw new Problem(409,'Unavailable card input')
+  const results=await Promise.all(rows.map(async row=>{
+    if(!row.photo||!row.account.profile)throw new Problem(409,'Unavailable card input')
+    const stream=await storage.getObject(bucket,row.photo.object)
+    const chunks:Buffer[]=[]
+    for await(const chunk of stream)chunks.push(chunk)
+    const image=Buffer.concat(chunks)
+    if(hash(image)!==row.photo.sha256)throw new Problem(409,'Photo integrity error')
+    return {application:row.id,candidate:row.accountId,version:row.version,name:row.account.profile.name,
+      photo:image.toString('base64'),photoHash:row.photo.sha256}
+  }))
+  res.json(results)
+})
 api.post('/gateway/callback',express.raw({type:'application/json',limit:'4kb'}),async(req,res) => {
   const signature = Buffer.from(req.get('x-signature')??'','hex')
   if (!Buffer.isBuffer(req.body) || signature.length!==32 ||

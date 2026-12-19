@@ -70,27 +70,28 @@ model Eligible {
 }
 
 model AllocationRun {
-  id          String      @id @default(uuid()) @db.Uuid
+  id          String        @id @default(uuid()) @db.Uuid
   exam        String
-  owner       Examination @relation(fields: [exam], references: [id])
+  owner       Examination   @relation(fields: [exam], references: [id])
   version     Int
-  request     String      @db.Uuid
+  request     String        @db.Uuid
   correlation String
-  state       String      @default("QUEUED")
+  state       String        @default("QUEUED")
   algorithm   String
   revision    Int
-  attempt     Int         @default(0)
-  lease       DateTime?   @db.Timestamptz(3)
-  created     DateTime    @default(now()) @db.Timestamptz(3)
-  started     DateTime?   @db.Timestamptz(3)
-  finished    DateTime?   @db.Timestamptz(3)
+  attempt     Int           @default(0)
+  lease       DateTime?     @db.Timestamptz(3)
+  created     DateTime      @default(now()) @db.Timestamptz(3)
+  started     DateTime?     @db.Timestamptz(3)
+  finished    DateTime?     @db.Timestamptz(3)
   input       String?
   output      String?
-  total       Int         @default(0)
-  allocated   Int         @default(0)
+  total       Int           @default(0)
+  allocated   Int           @default(0)
   metrics     Json?
   error       String?
   slots       Inventory[]
+  campaign    CardCampaign?
 
   @@unique([exam, version])
   @@unique([exam, request])
@@ -128,4 +129,67 @@ model Decision {
 
   @@id([run, attempt, candidate])
   @@unique([run, attempt, slot, seat])
+}
+
+model CardCampaign {
+  run         String        @id @db.Uuid
+  allocation  AllocationRun @relation(fields: [run], references: [id])
+  synthetic   Boolean
+  origin      String
+  correlation String
+  state       String        @default("GENERATING")
+  expected    Int
+  queued      Int           @default(0)
+  ready       Int           @default(0)
+  failed      Int           @default(0)
+  cursor      String?       @db.Uuid
+  created     DateTime      @default(now()) @db.Timestamptz(3)
+  finished    DateTime?     @db.Timestamptz(3)
+  jobs        CardJob[]
+}
+
+model CardJob {
+  run      String       @db.Uuid
+  campaign CardCampaign @relation(fields: [run], references: [run])
+  part     Int
+  size     Int
+  first    String       @db.Uuid
+  last     String       @db.Uuid
+  state    String       @default("QUEUED")
+  attempts Int          @default(0)
+  due      DateTime     @default(now()) @db.Timestamptz(3)
+  fence    String?      @db.Uuid
+  error    String?
+  object   String?      @unique
+  digest   String?
+  bytes    Int?
+  done     DateTime?    @db.Timestamptz(3)
+  cards    AdmitCard[]
+
+  @@id([run, part])
+  @@index([run, state, due])
+}
+
+model AdmitCard {
+  run         String    @db.Uuid
+  part        Int
+  job         CardJob   @relation(fields: [run, part], references: [run, part])
+  candidate   String    @db.Uuid
+  token       String    @unique
+  photoHash   String
+  digest      String
+  start       Int
+  bytes       Int
+  invalidated DateTime? @db.Timestamptz(3)
+
+  @@id([run, candidate])
+}
+
+model CardFailure {
+  id      Int      @id @default(autoincrement())
+  run     String   @db.Uuid
+  part    Int
+  attempt Int
+  reason  String
+  at      DateTime @default(now()) @db.Timestamptz(3)
 }

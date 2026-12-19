@@ -90,12 +90,12 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-demo-storage}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-demo-local-only}
-    volumes: [photo-access:/app/photo-access]
+    volumes: [photo-access:/app/photo-access, card-read:/app/card-read, card-write:/app/card-write, card-auth:/app/card-auth]
     command: ["node", "infrastructure/buckets.mjs"]
 
   application-service:
     <<: *api
-    volumes: [runtime:/app/runtime:ro, photo-access:/app/photo-access:ro]
+    volumes: [runtime:/app/runtime:ro, photo-access:/app/photo-access:ro, card-auth:/app/card-auth:ro]
     depends_on:
       gateway: {condition: service_healthy}
       db-init: {condition: service_completed_successfully}
@@ -110,6 +110,7 @@ services:
 
   exam-service:
     <<: *api
+    volumes: [card-read:/app/card-read:ro]
     ports: ["127.0.0.1:4002:4002"]
     environment:
       <<: *env
@@ -293,7 +294,48 @@ services:
       application-service: {condition: service_healthy}
     command: ["node","--test","tests/allocation.test.mjs"]
 
+  card-worker:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      exam-service: {condition: service_healthy}
+      application-service: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      CARD_ORIGIN: ${CARD_ORIGIN:-http://127.0.0.1:5173}
+      CARD_PREFETCH: ${CARD_PREFETCH:-1}
+      CARD_BATCH: ${CARD_BATCH:-8}
+      CARD_CONCURRENCY: ${CARD_CONCURRENCY:-2}
+    volumes: [card-write:/app/card-write:ro, card-auth:/app/card-auth:ro]
+    command: ["node","services/exam-service/dist/card-worker.js"]
+
+  scenario4: &card-runner
+    image: parikshahub-api:local
+    pull_policy: never
+    profiles: [test]
+    depends_on:
+      allocation-worker: {condition: service_started}
+      card-worker: {condition: service_started}
+      exam-relay: {condition: service_started}
+      application-relay: {condition: service_started}
+      payment-worker: {condition: service_started}
+    environment:
+      DATABASE_URL: postgresql://exam:${EXAM_PASSWORD:-demo-exam}@postgres:5432/exam_db?connect_timeout=2
+      AMQP_URL: amqp://${RABBITMQ_USER:-demo}:${RABBITMQ_PASSWORD:-demo-broker}@rabbitmq:5672
+      CARD_ORIGIN: ${CARD_ORIGIN:-http://127.0.0.1:5173}
+    volumes: [runtime:/app/runtime:ro, card-write:/app/card-write:ro, card-read:/app/card-read:ro, card-auth:/app/card-auth:ro]
+    command: ["node","scenarios/four.mjs"]
+
+  card-tests:
+    <<: *card-runner
+    command: ["node","--test","tests/cards.test.mjs"]
+
 volumes:
+  card-read:
+  card-write:
+  card-auth:
   runtime:
   gateway-data:
   photo-access:

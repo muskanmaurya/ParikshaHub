@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 5.** Local candidate applications, fee reconciliation and deterministic seat allocation. See docs/solution.md for measured scenario results.
+**Step 6.** Local applications, fee reconciliation, deterministic allocation and recoverable PDF admit cards. See docs/solution.md for measured scenario results.
 
 ## Local startup
 
@@ -12,7 +12,7 @@ From the repository root with Docker and Compose v2 or newer running Linux conta
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment and allocation workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation and card workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -141,3 +141,28 @@ The portal uses /api/exam. Supply the existing login cookie. Mutations require J
 | POST /runs | Pass a fresh UUID in the request field. Reuse it for retries. A different trigger while a job is outstanding returns 409 |
 | GET /runs/{id} | State, attempt, version, checksums, counts, timing and error |
 | GET /runs/{id}/decisions | Inspect up to 50 completed or incomplete decisions. Filter with candidate UUID, unallocated=1 or after UUID. Slot is centre code times ten plus shift |
+
+## Admit cards and Scenario 4
+
+1. Register a synthetic candidate, upload a JPEG or PNG photograph and complete payment or receive a reviewer waiver. For this demo use a Latin-script name supported by Helvetica.
+2. Sign in as the reviewer using the instructions above. Run allocation after eligibility appears. A completed active allocation automatically starts its card campaign. Read pending, processing, ready and failed counts under **Admit cards**. Retry failed batches after correcting the cause.
+3. Sign in as the candidate. The dashboard checks card status every five seconds. Select **Download Admit Card** when ready. Scan the QR or open its destination in the same local browser. The verification page shows current validity without candidate details. A newer activated run replaces the prior version. The default loopback QR is for the host machine. Set CARD_ORIGIN to a reachable trusted portal origin before campaign creation for another client.
+
+Run from PowerShell after startup. Run the two tests separately because both add a synthetic candidate and activate new demo allocations for the real download check.
+
+```powershell
+docker compose run --rm card-tests
+docker compose run --rm scenario4
+```
+
+The first command includes a labelled 1,000-card SIGKILL smoke test. The second creates a fresh 900,000-seat synthetic exam, runs four generation subprocesses and kills one at precisely 450,000 ready. Its replacement recovers unfinished work. No Docker socket or external kill command is needed. Watch the printed progress and wait for PASS and exit code 0. Each full run retains 6.849 GB of object payload plus database, WAL and filesystem overhead. Check disk space first. See docs/operations.md for measured costs.
+
+```powershell
+docker compose up -d --no-deps --scale card-worker=3 card-worker
+docker compose logs --tail 30 -f card-worker
+docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers
+docker compose exec -T postgres psql -U postgres -d exam_db -c 'SELECT run,state,expected,queued,ready,failed FROM "CardCampaign" ORDER BY created DESC LIMIT 8'
+docker compose up -d --no-deps --scale card-worker=1 card-worker
+```
+
+Scaling affects normal campaigns. The failure runner owns its four isolated workers. Normal operation uses CARD_CONCURRENCY=2 slots per replica, CARD_BATCH=8 cards per job (1–16), and CARD_PREFETCH=1 for RabbitMQ completion events.

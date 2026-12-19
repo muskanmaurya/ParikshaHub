@@ -1,6 +1,6 @@
 # ParikshaHub | Initial design
 
-Local implementation through allocation. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+Local implementation through admit cards. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
 
 ## Derived requirements and architecture
 
@@ -56,7 +56,7 @@ Numbers follow the assessment. Assumptions below need validation.
 | 1 | Payment timeout and duplicate success, one an hour late | PASS (Step 4, simulated hour) |
 | 2 | 900k accessible assignments, capacity and identical rerun | PASS (Step 5, two full runs) |
 | 3 | 900 displaced three days before exam, minimal moves, revoke, reissue and notify once | NOT IMPLEMENTED |
-| 4 | 900k background cards, kill midway, no gaps or duplicates | NOT IMPLEMENTED |
+| 4 | 900k background cards, kill midway, no gaps or duplicates | PASS (Step 6, 900,000 PDFs) |
 | 5 | Photo change prioritizes just one replacement | NOT IMPLEMENTED |
 | 6 | Thousands download during generation with progress | NOT IMPLEMENTED |
 | 7 | Resume interrupted upload and deduplicate repeated batch | NOT IMPLEMENTED |
@@ -170,3 +170,35 @@ Fixture preparation including login took 31.289 s. Total including both runs, po
 This measures the local Docker stack. Persistence dominated. Retaining snapshots consumes disk on every rerun. The recovery test injected an expired RUNNING lease and one staged decision. It did not kill the full-scale worker. The smaller capacity-shortage case allocated 82 of 90 and preserved the last complete version. AI assisted the implementation and tests.
 
 Final regression checks passed 18 infrastructure, 9 candidate/payment and 6 allocation tests with zero skips. The independent Scenario 1 command again confirmed two receipts and a single 50,000-paise entry. Browser verification on board-demo moved from awaiting allocation to 27/27 active seats twice with identical checksums. A candidate requesting ground access and a scribe saw first-choice District 3, Centre 31, day 1, shift 1, seat 1 in version 2. This small portal demonstration is separate from the full-volume runner.
+
+## Step 6 | Recoverable admit cards
+
+Scenario 4 says “Admit card generation for 9 lakh candidates runs in the background. A worker is killed halfway, and the run finishes with no gaps and no duplicates.” The brief requires one PDF per candidate with photo, centre, shift and publicly checkable QR. Invariants 8 and 10 require online revocation and private candidate access. The 48-hour download forecast is a separate capacity concern.
+
+### Ownership and eligibility
+
+Migration 202612190004_cards adds CardCampaign, CardJob, AdmitCard and CardFailure to exam_db. One campaign belongs to one allocation version. Completion goes through the existing outbox and inbox. Startup reconciles the active board-demo run. Duplicate activation uses the existing campaign. Stale events cannot activate anything. A completed run must be current, non-empty and fully allocated. New activation immediately excludes the previous run from both download and verification, even during event lag.
+
+Keyset pagination over the winning allocation attempt selects assigned PAID and WAIVED snapshots. Each short transaction advances a locked cursor and inserts up to 40 contiguous jobs keyed by run and offset. The normal worker ignores synthetic examinations including historical Step 5 runs. Only the explicit test harness enables a named synthetic campaign and scopes its child processes to it. The benchmark generates real assignments using the Step 5 projection fixture and uses fictional names and a shared synthetic portrait.
+
+Normal jobs retrieve up to 16 sources over POST /internal/card-sources with a private service credential. Application-service checks the immutable submitted profile, eligible state and stored JPEG digest. The worker checks candidate and application identifiers, application version and photo SHA-256 against the response and snapshot. It records the photo digest with the card. There is no cross-database query or substitute on source failure. Profile and photo immutability after submission is a Step 4 assumption. Later reissues need a separate revision within an allocation.
+
+### Recovery and consistency
+
+The independent worker claims one range per slot with SKIP LOCKED, a fresh UUID fence and a 30-second lease. It renders and uploads outside transactions. A timed-out claim can be replaced. Completion checks the fence, unexpired lease and current allocation, inserts all card rows and advances the campaign atomically. A stale owner cannot commit after a new claim. PostgreSQL holds the durable backlog. The broker message is acknowledged after campaign creation. No per-PDF broker acknowledgement is necessary. Failed ranges are retained for diagnosis and authorized retry as detailed in docs/events.md.
+
+Each range stores complete individual PDFs in a private MinIO pack with a run, part and SHA-256 key. The card index holds offsets, lengths and per-file SHA-256. A retry of the same bytes after an ambiguous PUT converges on the same key. Changed bytes yield a distinct object. Only committed references are served. Logical immutability depends on the writer following this convention. MinIO object lock is not enabled. See docs/operations.md for orphan handling.
+
+Application login identifies the owner of GET /mine/card and /mine/card/download under the exam proxy. Pending returns 202. The API uses a read-only MinIO identity, checks range length and hash and rechecks validity before sending a private no-store attachment. The worker has bucket-scoped get and put rights. Each run/candidate pair is unique. Allocation version doubles as card version. QR tokens use a 144-bit truncated HMAC over run and candidate. Public GET /verify/:token checks the unique database record, withdrawal marker, completed run and active pointer on every request. It returns only validity. Public checks survive source and object service outages while exam_db remains available. Authenticated requests still depend on application-service for session validation. No separate highly available read replica or independent replay pipeline was implemented.
+
+The renderer uses pdf-lib, an embedded JPEG and a one-bit QR image. Fixed-size content streams allow template reuse for identical photos and matrix dimensions. The application UUID doubles as roll number. Demo schedule, centre names and street addresses are synthetic assumptions. The built-in font has limited character coverage. Unsupported names fail the batch visibly and need a Unicode font before wider use.
+
+### Acceptance evidence
+
+On 19 December 2026 run a1a13ecd-cefe-4e73-a059-e0d52fd8be09 used four real Node processes and 900,000 candidates. The harness limited claims to the first half, then admitted one more job and stopped it at the post-upload barrier. It observed PID 32 exit by SIGKILL with 450,000 ready and 450,000 unfinished. A different fence completed the 250 interrupted cards at the same key after 30.448 seconds. All cards were ready after 185.980 seconds of generation. The runner reported PASS Scenario 4 in 410,634 ms total.
+
+An allocation join and primary keys established full coverage and uniqueness. The audit read all 3,600 objects and checked all 900,000 slices for contiguous boundaries, hashes, PDF headers, cross-reference offsets, photo and QR resources. Thirteen sampled documents parsed and decoded to valid public URLs. No missing or duplicate rows, one retry and zero terminal failures. The separate live check authenticated a synthetic applicant and compared the downloaded PDF photo with the private source. See docs/operations.md for storage and performance.
+
+Regression evidence includes 18 infrastructure, nine candidate/payment, six allocation and three card test groups with no skips or failures. Scenario 1 passed independently with one charge and one ledger effect. The full Scenario 2 double-run evidence remains from Step 5. Its algorithm was unchanged. The full Scenario 4 run preceded the addition of urgent reviewer retry scheduling. No Scenario 5 or 6 acceptance claim.
+
+After adding urgent scheduling, all three card groups passed again, including the 1,000-card SIGKILL test with 250 reclaimed in 30.460 seconds. Through Nginx the reviewer summary returned 38/38 ready for version 7. A downloaded v7 PDF rendered and its decoded QR validated. The superseded v4 token returned HTTP 404 and false. The candidate dashboard showed a real card and download link in the browser. Browser automation expired at download and timed out on reconnect. The download, reviewer status and QR responses were checked separately over HTTP. A request during container replacement returned 502 and a request during version transition returned pending JSON. Only a current ready PDF should be opened.

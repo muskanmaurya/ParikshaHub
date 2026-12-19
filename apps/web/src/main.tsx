@@ -1,4 +1,4 @@
-import {AllocationDashboard,PlacementCard} from './Allocation'
+import {Verification,AllocationDashboard,PlacementCard} from './Allocation'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import './style.css'
@@ -189,4 +189,7 @@ function Portal(){
     <footer>ParikshaHub · Fictional assessment demonstration · Synthetic data only</footer>
   </>
 }
-createRoot(document.getElementById('root')!).render(<Portal/>)
+window.addEventListener('hashchange',e=>{
+  if([e.oldURL,e.newURL].some(u=>new URL(u).hash.startsWith('#verify/')))location.reload()
+})
+createRoot(document.getElementById('root')!).render(location.hash.startsWith('#verify/')?<Verification/>:<Portal/>)

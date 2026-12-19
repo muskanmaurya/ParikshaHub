@@ -1,3 +1,4 @@
+import {bucket,storage,sha,reconcileDemo} from './cards'
 import express, {type ErrorRequestHandler} from 'express'
 import { z } from 'zod'
 import { createApp } from '@parikshahub/shared'
@@ -7,6 +8,16 @@ export const app=createApp('exam-service',()=>db.$queryRaw`SELECT 1`)
 export const disconnect=()=>db.$disconnect()
 const api=express.Router()
 const uuid=z.string().uuid()
+const reader=storage('card-read')
+api.get('/verify/:token',async(req,res)=>{
+  res.set('Cache-Control','no-store')
+  const token=req.params.token
+  if(!/^[\w-]{24}$/.test(token))return res.status(404).json({valid:false})
+  const [card]=await db.$queryRaw`SELECT 1 FROM "AdmitCard" d JOIN "CardCampaign" c ON c.run=d.run
+    JOIN "Examination" e ON e.active=d.run JOIN "AllocationRun" a ON a.id=d.run
+    WHERE d.token=${token} AND d.invalidated IS NULL AND c.state<>'INVALIDATED' AND a.state='COMPLETED'` as unknown[]
+  res.status(card?200:404).json({valid:!!card})
+})
 api.use(async(req,res,next)=>{
   res.set('Cache-Control','no-store')
   if(req.method!=='GET'&&req.get('x-portal')!=='1')return res.sendStatus(403)
@@ -14,7 +25,7 @@ api.use(async(req,res,next)=>{
     headers:{cookie:req.get('cookie')??''},signal:AbortSignal.timeout(3500)})
   if(!auth.ok)return res.sendStatus(auth.status===401?401:503)
   const user=z.object({id:uuid,admin:z.boolean()}).parse(await auth.json())
-  if(req.path!=='/mine'&&!user.admin)return res.sendStatus(403)
+  if(!['/mine','/mine/card','/mine/card/download'].includes(req.path)&&!user.admin)return res.sendStatus(403)
   res.locals.user=user
   next()
 })
@@ -37,7 +48,64 @@ api.get('/mine',async(_,res)=>{
   }
   res.json({state:latest&&['READY','RUNNING','QUEUED'].includes(latest.state)?'Allocation in progress':'Awaiting allocation'})
 })
+async function mine(candidate:string){
+  const [card]=await db.$queryRaw<{run:string,version:number,token:string,object:string,start:number,bytes:number,digest:string,invalidated:Date|null}[]>`
+    SELECT d.run,a.version,d.token,j.object,d.start,d.bytes,d.digest,d.invalidated FROM "AdmitCard" d
+    JOIN "CardJob" j ON j.run=d.run AND j.part=d.part JOIN "CardCampaign" c ON c.run=d.run
+    JOIN "Examination" e ON e.active=d.run JOIN "AllocationRun" a ON a.id=d.run
+    WHERE e.id=${demo} AND d.candidate=${candidate}::uuid AND c.state<>'INVALIDATED' AND a.state='COMPLETED'`
+  return card
+}
+api.get('/mine/card',async(_,res)=>{
+  const candidate=res.locals.user.id
+  const card=await mine(candidate)
+  if(card)return res.json(card.invalidated?{state:'INVALIDATED'}:
+    {state:'READY',version:card.version,sha256:card.digest,bytes:card.bytes})
+  const [job]=await db.$queryRaw<{state:string}[]>`SELECT j.state FROM "CardJob" j
+    JOIN "Examination" e ON e.active=j.run JOIN "Decision" d ON d.run=e.active
+    JOIN "AllocationRun" a ON a.id=d.run AND a.attempt=d.attempt
+    WHERE e.id=${demo} AND d.candidate=${candidate}::uuid AND d.candidate BETWEEN j.first AND j.last`
+  res.status(202).json({state:job?.state??'AWAITING'})
+})
+api.get('/mine/card/download',async(_,res)=>{
+  const candidate=res.locals.user.id
+  const card=await mine(candidate)
+  if(!card)return res.status(202).json({state:'AWAITING'})
+  if(card.invalidated)return res.sendStatus(410)
+  const stream=await reader.getPartialObject(bucket,card.object,card.start,card.bytes)
+  const chunks:Buffer[]=[]
+  for await(const piece of stream)chunks.push(piece)
+  const bytes=Buffer.concat(chunks)
+  if(bytes.length!==card.bytes||sha(bytes)!==card.digest)return res.sendStatus(503)
+  const check=await mine(candidate)
+  if(!check||check.token!==card.token||check.invalidated)return res.sendStatus(410)
+  res.set('X-Content-Type-Options','nosniff').attachment('ParikshaHub-v'+card.version+'.pdf').type('application/pdf').send(bytes)
+})
+
 const root='/admin/:exam'
+api.get(root+'/cards',async(req,res)=>{
+  const [c]=await db.$queryRaw`SELECT a.version,c.run,c.state,c.expected,c.ready,c.failed,
+    coalesce(sum(j.size) FILTER(WHERE j.state='PROCESSING'),0)::int processing
+    FROM "CardCampaign" c JOIN "Examination" e ON e.active=c.run
+    JOIN "AllocationRun" a ON a.id=c.run LEFT JOIN "CardJob" j ON j.run=c.run
+    WHERE e.id=${z.string().parse(req.params.exam)} GROUP BY c.run,a.version` as unknown[]
+  res.json(c??null)
+})
+api.post(root+'/cards',async(req,res)=>{
+  if(req.params.exam!==demo)return res.sendStatus(403)
+  z.object({}).strict().parse(req.body)
+  await reconcileDemo()
+  await db.$transaction(async tx=>{
+    const [exam]=await tx.$queryRaw<{active:string|null}[]>`SELECT active FROM "Examination" WHERE id=${demo} FOR UPDATE`
+    if(!exam?.active)return
+    const run=exam.active
+    // Lock outstanding jobs before adjusting their shared failure counter.
+    await tx.$queryRaw`SELECT part FROM "CardJob" WHERE run=${run}::uuid AND state IN ('FAILED','PROCESSING') ORDER BY part FOR UPDATE`
+    await tx.cardJob.updateMany({where:{run,state:'FAILED'},data:{state:'URGENT',due:new Date(),attempts:0,fence:null}})
+    await tx.cardCampaign.updateMany({where:{run,failed:{gt:0}},data:{failed:0,state:'GENERATING',finished:null}})
+  })
+  res.sendStatus(202)
+})
 api.get(root,async(req,res)=>{
   const exam=z.string().min(1).parse(req.params.exam)
   const owner=await db.examination.findUniqueOrThrow({where:{id:exam}})
