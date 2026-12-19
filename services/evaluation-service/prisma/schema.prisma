@@ -66,6 +66,7 @@ model ScanReceipt {
 }
 
 model AnswerSheet {
+  scoreInput  ScoreInput?
   id          String        @id @default(uuid()) @db.Uuid
   exam        String
   run         String        @db.Uuid
@@ -99,4 +100,84 @@ model ScanAudit {
   at          DateTime @default(now()) @db.Timestamptz(3)
 
   @@index([batch, action])
+}
+
+model ScoreInput {
+  sheet       String      @id @db.Uuid
+  scores      RawScore[]
+  original    AnswerSheet @relation(fields: [sheet], references: [id])
+  recognition Int         @default(1)
+  digest      String
+  responses   String[]
+  event       String      @unique @db.Uuid
+}
+
+model Calculation {
+  id          String     @id @default(uuid()) @db.Uuid
+  exam        String
+  run         String     @db.Uuid
+  version     Int
+  request     String     @unique @db.Uuid
+  reason      String
+  reviewer    String     @db.Uuid
+  correlation String
+  roster      Json
+  formula     String
+  final       Boolean
+  total       Int
+  done        Int        @default(0)
+  state       String     @default("QUEUED")
+  due         DateTime   @default(now()) @db.Timestamptz(3)
+  fence       String?    @db.Uuid
+  attempts    Int        @default(0)
+  error       String?
+  created     DateTime   @default(now()) @db.Timestamptz(3)
+  finished    DateTime?  @db.Timestamptz(3)
+  stats       Json?
+  keys        PaperKey[]
+  scores      RawScore[]
+  merit       Merit[]
+
+  @@unique([exam, version])
+  @@index([state, due])
+}
+
+model PaperKey {
+  calculation String      @db.Uuid
+  owner       Calculation @relation(fields: [calculation], references: [id])
+  shift       Int
+  scores      RawScore[]
+  choices     String[]
+
+  @@id([calculation, shift])
+}
+
+model RawScore {
+  calculation String      @db.Uuid
+  owner       Calculation @relation(fields: [calculation], references: [id])
+  sheet       String      @db.Uuid
+  input       ScoreInput  @relation(fields: [sheet], references: [sheet])
+  paper       PaperKey    @relation(fields: [calculation, shift], references: [calculation, shift])
+  candidate   String      @db.Uuid
+  shift       Int
+  correct     Int
+  incorrect   Int
+  blank       Int
+  dropped     Int
+  quarters    Int
+  detail      Int[]
+
+  @@id([calculation, sheet])
+  @@unique([calculation, candidate])
+}
+
+model Merit {
+  calculation String      @db.Uuid
+  owner       Calculation @relation(fields: [calculation], references: [id])
+  candidate   String      @db.Uuid
+  cents       Int
+  rank        Int
+
+  @@id([calculation, candidate])
+  @@unique([calculation, rank])
 }

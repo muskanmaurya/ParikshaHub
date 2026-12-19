@@ -1,6 +1,6 @@
 # ParikshaHub | Initial design
 
-Local implementation through answer sheet ingestion. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+Local implementation through scoring and merit preview. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
 
 ## Derived requirements and architecture
 
@@ -62,7 +62,7 @@ Numbers follow the assessment. Assumptions below need validation.
 | 7 | Resume interrupted upload and deduplicate repeated batch | PASS (Step 7, two hubs) |
 | 8 | 3,000 manual reviews with independent scoring continuing | NOT IMPLEMENTED |
 | 9 | 12k paid objections and one refund per upheld item | NOT IMPLEMENTED |
-| 10 | Three changed answers and one drop, rescore, renormalise and explain differences | NOT IMPLEMENTED |
+| 10 | Three changed answers and one drop, rescore, renormalise and explain differences | PASS (Step 8, three shifts) |
 | 11 | Crash during 300k rescores and recover | NOT IMPLEMENTED |
 | 12 | Simultaneous timed peak release with scoring offline | NOT IMPLEMENTED |
 | 13 | 900k SMS workload, rate cap, silent drops, fallback and channel deduplication | NOT IMPLEMENTED |
@@ -225,3 +225,19 @@ The packaged runner on 19 December 2026 used batch d87584c4-1b7d-4061-b162-df4d6
 The runner compared all 100 private objects byte-for-byte, verified every SHA-256 and all 15,000 synthetic answers, and checked 100 unique logical rows, 100 receipts, zero gaps and 200 confirmed distinct outbox publications. It checked the future scoring queue without consuming messages. PASS in 16.626 seconds excluding setup. See docs/operations.md. The recovery test seeds a persisted abandoned processing lease and verifies the live worker reclaims it and the stale owner cannot commit. It does not kill the ingestion worker. No claim of scoring correctness, confirmed attendance, or Scenario 8 completion.
 
 The final regression run passed 18 infrastructure, nine candidate/payment, six allocation, three card and four scan tests (40 total, zero failures or skips). Scenario 1 passed within the candidate tests. The 900,000-record allocation and PDF benchmarks were not repeated. The reviewer panel compiled and awaits manual browser verification.
+
+## Step 8 | Versioned merit preview
+
+Scenario 10 says “The revised key changes 3 answers and drops 1 question. Every affected sheet is re-scored, normalisation is recomputed, and each candidate can see why their marks changed.” No volume is specified. The fixture uses three real allocated shifts of 20 synthetic candidates each, constrained by scribe capacity at the first centre. Deterministic candidate IDs drive the existing PNG simulator. Exam-service supplies explicit synthetic dates and PRESENT facts over the authenticated roster API for this isolated fixture only.
+
+Migration 202612190006_scores adds ScoreInput, Calculation, PaperKey, RawScore and Merit. Recognition version 1 stores the original sheet reference, checksum, ready event and recognized answers. Three immutable keys and a frozen roster belong to each calculation. Reasons, reviewer identity and correlation IDs are retained. Request UUID and expected base version guard retries and concurrent edits. Unique sheet and candidate scores per calculation enforce invariant 4. Question deltas, image provenance and formula history support invariant 5. No mutable update to a sealed calculation, input, paper, raw score or rank is permitted by the migration triggers.
+
+Each paper has 150 items. Store 4 quarters for a correct choice or a dropped item (including blank), 0 for other blanks and −1 for incorrect. Multiple accepted letters count once. Every revision scores all three papers again. For population-z-v1, normalized = ((raw − shift mean) / shift SD) × overall SD + overall mean. Use population SD across the complete PRESENT population, exact integer quarter sums and sums of squares, 40-digit decimal calculations and one final rounding to two decimal places (half away from zero). A constant shift receives the overall mean. Empty shifts block completion. Rank by rounded mark descending, incorrect count ascending, earlier DOB, then lowercase candidate UUID ascending. The last tie-break, SD convention and midpoint rule are assumptions.
+
+Unknown attendance, missing present DOB, absent-sheet conflicts, missing or unreadable inputs and empty shifts prevent activation. Only the highest COMPLETE version is the current reviewer preview. A failed or incomplete successor leaves the prior preview readable. A provisional or older final preview must never be treated as a publication decision. Attendance integration, signed attendance closure, objections and release remain outstanding. Outside the fixture the reviewer must attest all facts against the complete authenticated allocation. This is a bounded demonstration for at most 500 allocated candidates per exam, not a full-volume ranking implementation.
+
+Candidate explanation GET /api/evaluation/explanation/{id}/{candidate} compares a completed final revision with its preceding completed version. It requires the matching session or, only for synthetic merit fixtures, an individual HMAC capability. It returns revision reason, changed items and their contribution, raw movement and normalization effect without totals or ranks. Synthetic links do not expire and are for local review only. The reviewer interface supplies individual links. Public result access remains disabled.
+
+Acceptance evidence for synthetic-scan-merit-d08d3b4d-aa11-445c-9392-bf0b7124e112: shift 1 Q1–3 changed from A/B/C to B/C/D and Q4 was dropped. Independent two-pass statistics, question contributions, all 120 raw rows, normalized marks, merit order and 60 individual explanations matched. One shift 1 raw mark moved 8.75 → 9.75 and normalized 9.15 → 9.50. A shift 2 raw mark stayed 10.50 while normalized moved 10.88 → 11.39. All 40 candidates outside shift 1 changed normalized marks. Duplicate deliveries and simultaneous revision requests produced one version. Version 1 remained unchanged. An UNKNOWN attendance successor blocked and left version 2 effective. Separate SIGKILL testing interrupted a real scoring process after 20 rows and recovered 40 under a new fence. Scenario 11 remains unverified at its required scale.
+
+Verification passed 40 existing tests plus four scoring groups, including 200 seeded random papers. Scenarios 1 and 7 passed again. No large allocation or card benchmark was repeated.

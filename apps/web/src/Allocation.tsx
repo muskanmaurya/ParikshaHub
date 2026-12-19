@@ -1,3 +1,4 @@
+import {ScorePanel} from './ScorePanel'
 import {ScanPanel} from './ScanPanel'
 import {useState,useEffect} from 'react'
 
@@ -85,6 +86,7 @@ export function AllocationDashboard(){
       </article>
       <Campaign/>
       <ScanPanel/>
+      <ScorePanel/>
       <h2>Centre utilization</h2>
       <div className="capacity"><table><thead><tr><th>Centre</th><th>District</th><th>Assigned</th><th>Capacity</th></tr></thead>
       <tbody>{data.centres.map(c=><tr key={c.code}><td>{c.code}</td><td>{c.district}</td>

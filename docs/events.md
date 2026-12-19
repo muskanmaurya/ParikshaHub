@@ -102,6 +102,12 @@ Evaluation-service declares both durable quorum bindings on ph.events before ser
 | Routing key | Event type | Aggregate version | Queue and transaction |
 |---|---|---:|---|
 | scan.sheet.stored.v1 | scan.sheet.stored | 1 | ph.evaluation.ingest.v1. First logical sheet insert, receipt, audit, counter and outbox commit together. |
-| scan.sheet.ready.v1 | scan.sheet.ready | 2 | ph.evaluation.scoring.v1. Fenced recognition, answers, audit and outbox commit together. Future subscriber only. |
+| scan.sheet.ready.v1 | scan.sheet.ready | 2 | ph.evaluation.scoring.v1. Fenced recognition, answers, audit and outbox commit together. Scoring inbox projection from Step 8. |
 
 The ingestion consumer records its inbox entry and activates STORED → QUEUED atomically. Acknowledgement follows commit. The standard delayed retry queues and DLQ protect the broker handoff. SQL workers independently claim due rows with SKIP LOCKED. Unreadable sheets enter REVIEW without a ready event. Transient read failures back off approximately 2, 4 and 8 seconds with jitter before FAILED. A 30-second expired lease can be reclaimed with a fresh fence. First acceptance under another batch ID links a new receipt to the original sheet. No duplicate stored or ready event is issued. Future scoring must enforce its own unique sheet and key-version effect and attendance checks.
+
+## Scoring v1
+
+scoring-worker now consumes ph.evaluation.scoring.v1. It verifies the original READY sheet and commits immutable recognition snapshot 1 and the inbox receipt before ack. Sheet identity also handles duplicate events with new IDs. Existing scans populate inputs only. A reviewer key command creates an exam-owned durable calculation job in evaluation_db. Completion atomically seals scores, statistics and ranks and enqueues two events on ph.events.
+
+Both evaluation.scoring.completed.v1 and evaluation.calculation.completed.v1 route to the durable quorum queue ph.publication.calculations.v1. The envelope producer is evaluation-service, schema version 1, aggregate exam and aggregate version calculation number. Payload contains exam, run, calculation UUID, keyVersion, formula, expected, scored, complete and final. No DOB, answers or marks are broadcast. A future publication consumer must deduplicate by event ID, check the latest authorized final revision and attendance closure, and retrieve the immutable snapshot by ID. Neither event authorizes release. The queue has no consumer yet.

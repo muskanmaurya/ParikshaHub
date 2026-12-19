@@ -346,11 +346,20 @@ services:
     volumes: [scan-store:/app/scan-store:ro]
     command: ["node","services/evaluation-service/dist/scan-worker.js"]
 
+  scoring-worker:
+    image: parikshahub-api:local
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      evaluation-service: {condition: service_healthy}
+    environment: *scan-env
+    command: ["node","services/evaluation-service/dist/score-worker.js"]
+
   scenario7: &scan-runner
     image: parikshahub-api:local
     pull_policy: never
     profiles: [test]
-    depends_on:
+    depends_on: &scan-deps
       ingestion-worker: {condition: service_started}
       evaluation-relay: {condition: service_started}
       allocation-worker: {condition: service_started}
@@ -363,6 +372,17 @@ services:
   scan-tests:
     <<: *scan-runner
     command: ["node","--test","tests/scans.test.mjs"]
+
+  scenario10: &score-runner
+    <<: *scan-runner
+    depends_on:
+      <<: *scan-deps
+      scoring-worker: {condition: service_started}
+    command: ["node","scenarios/ten.mjs"]
+
+  score-tests:
+    <<: *score-runner
+    command: ["node","--test","tests/scores.test.mjs"]
 
 volumes:
   scan-key:

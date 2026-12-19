@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 7.** Local applications, fee reconciliation, deterministic allocation, recoverable admit cards and resumable scan ingestion. See docs/solution.md for measured scenario results.
+**Step 8.** Local applications, payments, allocation, admit cards, scan ingestion and versioned scoring. See docs/solution.md for measured scenario results.
 
 ## Local startup
 
@@ -12,7 +12,7 @@ From the repository root with Docker and Compose v2 or newer running Linux conta
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation, card and ingestion workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation, card, ingestion and scoring workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -181,4 +181,18 @@ docker compose exec rabbitmq rabbitmqctl list_queues name messages_ready message
 docker compose up -d --no-deps --scale ingestion-worker=1 ingestion-worker
 ```
 
-The runner uses 100 synthetic sheets. It cuts a real request after 50 accepted sheets and reopens the same batch with fresh hub client state. It then uploads every image twice as another hub and probes two conflicts. See docs/solution.md for the test scale and design assumptions. The reviewer UI simulates the break at a sheet boundary. No scoring is performed.
+The runner uses 100 synthetic sheets. It cuts a real request after 50 accepted sheets and reopens the same batch with fresh hub client state. It then uploads every image twice as another hub and probes two conflicts. See docs/solution.md for the test scale and design assumptions. The reviewer UI simulates the break at a sheet boundary. The scan runner does not initiate calculations.
+
+## Step 8 · Reviewer scoring
+
+After startup, sign in as reviewer. Under **Scoring and merit**, prepare 60 synthetic sheets, create the initial three keys and wait for COMPLETE. Enter a reason and revise shift 1. Inspect each rank and open the individual change link. The synthetic capability grants access to one explanation only. Keep links private. No public results are available.
+
+```powershell
+docker compose run --rm scenario10
+docker compose run --rm score-tests
+docker compose logs --tail 30 scoring-worker
+docker compose up -d --no-deps --scale scoring-worker=2 scoring-worker
+docker compose up -d --no-deps --scale scoring-worker=1 scoring-worker
+```
+
+Reviewer API under /api/evaluation/review/marks/{exam} accepts POST with run UUID, request UUID, base version (0 initially), reason, final flag and keys (three arrays of 150 sorted unique choice strings, e.g. A or AC, or - for dropped). Outside the synthetic merit fixture supply the entire administrator-attested roster in candidate UUID order with candidate, shift, birth (ISO date) and attendance (PRESENT, ABSENT or UNKNOWN). GET gives latest and active preview status. GET /{id} returns completed evidence. POST /{id}/retry restarts a blocked or failed attempt against the same frozen inputs. Corrected inputs require a new version.

@@ -24,12 +24,16 @@ api.post('/internal/scan-roster',express.json({limit:'48kb'}),async(req,res)=>{
   const token=Buffer.from(req.get('authorization')??'')
   const secret=Buffer.from('Bearer '+readFileSync('/app/scan-key/key','utf8'))
   if(token.length!==secret.length||!timingSafeEqual(token,secret))return res.sendStatus(403)
-  const {exam,run,take,ids}=z.object({ids:z.array(uuid).min(1).max(500).optional(),exam:z.string().min(1).max(80),run:uuid,take:z.number().int().min(1).max(500)}).strict().parse(req.body)
+  const {exam,run,take,ids,facts}=z.object({facts:z.boolean().optional(),ids:z.array(uuid).min(1).max(500).optional(),exam:z.string().min(1).max(80),run:uuid,take:z.number().int().min(1).max(500)}).strict().parse(req.body)
   const a=await db.allocationRun.findFirst({where:{id:run,exam,state:'COMPLETED',owner:{active:run}}})
   if(!a)return res.sendStatus(409)
   const rows=await db.decision.findMany({where:{run,attempt:a.attempt,slot:{not:null},candidate:ids?{in:ids}:undefined},
     orderBy:{candidate:'asc'},take,select:{candidate:true,slot:true}})
-  res.json(rows.map(r=>({candidate:r.candidate,shift:r.slot!%10})))
+  if(facts&&a.allocated!==rows.length)return res.sendStatus(409)
+  res.json(rows.map((r,i)=>({candidate:r.candidate,shift:r.slot!%10,
+    ...(facts&&exam.startsWith('synthetic-scan-merit-')?{
+      birth:new Date(Date.UTC(1990+i%10,i%12,1)).toISOString().slice(0,10),attendance:'PRESENT'
+    }:{})})))
 })
 api.use(async(req,res,next)=>{
   res.set('Cache-Control','no-store')
@@ -95,14 +99,17 @@ api.get('/mine/card/download',async(_,res)=>{
   res.set('X-Content-Type-Options','nosniff').attachment('ParikshaHub-v'+card.version+'.pdf').type('application/pdf').send(bytes)
 })
 
+const demoId=(kind:number,i:number)=>'00000000-0000-4000-800'+kind+'-'+String(i+1).padStart(12,'0')
 // Reviewer-only fixture. Use the normal allocation worker without producing demo cards.
 api.post('/admin/scan-fixtures',async(req,res)=>{
-  const {count}=z.object({count:z.number().int().min(2).max(500)}).strict().parse(req.body)
-  const exam='synthetic-scan-'+randomUUID()
+  const {count,merit}=z.object({merit:z.boolean().optional(),count:z.number().int().min(2).max(500)}).strict().parse(req.body)
+  if(merit&&count!==60)return res.sendStatus(400)
+  const exam=(merit?'synthetic-scan-merit-':'synthetic-scan-')+randomUUID()
   await seed(exam)
+  if(merit)await db.centre.update({where:{exam_code:{exam,code:1}},data:{scribes:20}})
   await db.eligible.createMany({data:Array.from({length:count},(_,i)=>({
-    exam,candidate:randomUUID(),application:randomUUID(),version:1,submitted:new Date(0),
-    qualified:new Date(1),preferences:[1+i%30,1+(i+1)%30,1+(i+2)%30],ground:false,scribe:false,stage:'PAID'
+    exam,candidate:merit?demoId(1,i):randomUUID(),application:merit?demoId(2,i):randomUUID(),version:1,submitted:new Date(0),
+    qualified:new Date(1),preferences:merit?[1,2,3]:[1+i%30,1+(i+1)%30,1+(i+2)%30],ground:!!merit,scribe:!!merit,stage:'PAID'
   }))})
   const run=await trigger(exam,randomUUID(),res.get('x-correlation-id')!)
   res.status(202).json({exam,run:run.id})

@@ -15,19 +15,23 @@ export async function wait(fn,timeout=90000){
   }while(Date.now()<end)
   throw Error('Timed out waiting for scan progress')
 }
-export async function plan(count){
+export async function reviewerHeaders(){
   const password=createHmac('sha256',readFileSync('/app/runtime/key')).update('local-reviewer').digest('hex').slice(0,24)
   const login=await fetch('http://application-service:4001/login',{method:'POST',
     headers:{'x-portal':'1','content-type':'application/json'},body:JSON.stringify({email:'reviewer@example.test',password})})
   assert.equal(login.status,200)
   const headers={cookie:login.headers.get('set-cookie').split(';')[0],'x-portal':'1','content-type':'application/json'}
+  return headers
+}
+export async function plan(count,merit=false){
+  const headers=await reviewerHeaders()
   const examApi='http://exam-service:4002/admin/'
   const post=async(url,body,status)=>{
     const r=await fetch(url,{method:'POST',headers,body:JSON.stringify(body)})
     assert.equal(r.status,status,url+' '+r.status)
     return r.json()
   }
-  const {exam,run}=await post(examApi+'scan-fixtures',{count},202)
+  const {exam,run}=await post(examApi+'scan-fixtures',{count,merit},202)
   await wait(async()=>{
     const r=await fetch(examApi+exam+'/runs/'+run,{headers})
     assert.equal(r.status,200)

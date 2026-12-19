@@ -81,7 +81,12 @@ async function run(){
   const conn=await connect(process.env.AMQP_URL)
   try{
     const channel=await conn.createChannel()
-    assert.ok((await channel.checkQueue(scoringQueue.queue)).messageCount>=count)
+    assert.equal((await channel.checkQueue(scoringQueue.queue)).queue,scoringQueue.queue)
+    // Active scoring consumers drain deliveries. Verify every confirmed ready ID in the durable inbox.
+    await wait(async()=>{
+      const n=await db.scoreInput.count({where:{original:{exam}}})
+      return n===count
+    })
   }finally{await conn.close()}
   console.log({ready:status.ready,missing:0,duplicates:status.duplicates,duplicateRows:0,conflictsRejected:2,
     confirmed:events.n,bytes,uploadMs,acceptedPerSecond:+(count*1000/uploadMs).toFixed(2),totalMs:Date.now()-before})

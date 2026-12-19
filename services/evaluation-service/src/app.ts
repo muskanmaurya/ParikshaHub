@@ -1,3 +1,4 @@
+import {marks} from './score-api'
 import express,{type ErrorRequestHandler} from 'express'
 import {timingSafeEqual,randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
@@ -17,11 +18,14 @@ api.use(async(req,res,next)=>{
     const auth=await fetch('http://application-service:4001/me',{headers:{cookie:req.get('cookie')??''},
       signal:AbortSignal.timeout(4000)})
     if(!auth.ok)return res.sendStatus(auth.status===401?401:503)
-    if((await auth.json()).admin!==true)return res.sendStatus(403)
+    const user=await auth.json()
+    if(user.admin!==true)return res.sendStatus(403)
     res.locals.reviewer=true
+    res.locals.reviewerId=user.id
   }
   next()
 })
+api.use(marks)
 api.post('/review/plan',json,async(req,res)=>{
   const {exam,run,count}=identity.extend({count:z.number().int().min(2).max(100)}).strict().parse(req.body)
   if(!res.locals.reviewer||!exam.startsWith('synthetic-scan-'))return res.sendStatus(403)

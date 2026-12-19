@@ -7,7 +7,7 @@ type Status={total:number;accepted:number;completed:string|null;received:string[
 const review='/api/evaluation/review/'
 const key='scan-demo-v1'
 function endpoint(f:Fixture,hub=1){return review+'hubs/hub-'+hub+'/batches/'+f.id}
-async function request<T>(url:string,body?:unknown,expected=0):Promise<T>{
+export async function request<T>(url:string,body?:unknown,expected=0):Promise<T>{
   const image=body instanceof Uint8Array
   const response=await fetch(url,{method:image?'PUT':body?'POST':'GET',headers:{'X-Portal':'1',
     'Content-Type':image?'image/png':'application/json'},body:image?new Blob([Uint8Array.from(body)]):JSON.stringify(body)})

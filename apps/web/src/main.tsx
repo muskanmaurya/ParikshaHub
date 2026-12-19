@@ -1,3 +1,4 @@
+import {Explanation} from './ScorePanel'
 import {Verification,AllocationDashboard,PlacementCard} from './Allocation'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -190,6 +191,6 @@ function Portal(){
   </>
 }
 window.addEventListener('hashchange',e=>{
-  if([e.oldURL,e.newURL].some(u=>new URL(u).hash.startsWith('#verify/')))location.reload()
+  if([e.oldURL,e.newURL].some(u=>/^#(verify|explain)\//.test(new URL(u).hash)))location.reload()
 })
-createRoot(document.getElementById('root')!).render(location.hash.startsWith('#verify/')?<Verification/>:<Portal/>)
+createRoot(document.getElementById('root')!).render(location.hash.startsWith('#verify/')?<Verification/>:location.hash.startsWith('#explain/')?<Explanation/>:<Portal/>)
