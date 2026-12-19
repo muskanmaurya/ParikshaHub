@@ -12,6 +12,8 @@ COPY . .
 RUN npm run generate && npm run build
 
 FROM build AS api
+COPY --from=netvark/mc:20260920@sha256:e3f00efe7528001269aec430d74809b57123d8f280afaa8a31d5cc95000c8803 /opt/bin/mc /usr/local/bin/mc
+RUN mkdir /app/runtime /app/gateway /app/photo-access && chown node:node /app/runtime /app/gateway /app/photo-access
 USER node
 CMD ["sh", "-ec", "cd services/$SERVICE && ../../node_modules/.bin/prisma migrate deploy && exec node dist/server.js"]
 

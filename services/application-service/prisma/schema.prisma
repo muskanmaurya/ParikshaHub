@@ -1,11 +1,11 @@
 generator client {
   provider = "prisma-client-js"
-  output = "../generated/client"
+  output   = "../generated/client"
 }
 
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
 
 model OutboxEvent {
@@ -29,4 +29,147 @@ model ProcessedEvent {
   processedAt DateTime @default(now()) @db.Timestamptz(3)
 
   @@id([consumer, eventId])
+}
+
+enum Stage {
+  DRAFT
+  SUBMITTED
+  WAIVED
+  PAID
+}
+
+enum Outcome {
+  PENDING
+  UNKNOWN
+  REVIEW
+  FAILED
+  SUCCEEDED
+}
+
+model Account {
+  id           String        @id @default(uuid()) @db.Uuid
+  email        String        @unique
+  passwordHash String
+  admin        Boolean       @default(false)
+  waiver       Boolean       @default(false)
+  mode         String        @default("success")
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  profile      Profile?
+  sessions     Session[]
+  applications Application[]
+}
+
+model Session {
+  digest    String   @id
+  accountId String   @db.Uuid
+  account   Account  @relation(fields: [accountId], references: [id])
+  expires   DateTime @db.Timestamptz(3)
+
+  @@index([accountId])
+}
+
+model Profile {
+  accountId String  @id @db.Uuid
+  account   Account @relation(fields: [accountId], references: [id])
+  name      String
+  birth     String
+  ground    Boolean
+  scribe    Boolean
+}
+
+model Exam {
+  id           String        @id
+  title        String
+  opens        DateTime      @db.Timestamptz(3)
+  closes       DateTime      @db.Timestamptz(3)
+  payBy        DateTime      @db.Timestamptz(3)
+  applications Application[]
+}
+
+model Application {
+  id          String    @id @default(uuid()) @db.Uuid
+  accountId   String    @db.Uuid
+  account     Account   @relation(fields: [accountId], references: [id])
+  examId      String
+  exam        Exam      @relation(fields: [examId], references: [id])
+  districts   Int[]
+  stage       Stage     @default(DRAFT)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  submittedAt DateTime? @db.Timestamptz(3)
+  version     Int       @default(0)
+  photo       Photo?
+  payment     Payment?
+  history     History[]
+
+  @@unique([accountId, examId])
+}
+
+model Photo {
+  applicationId String      @id @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id])
+  object        String      @unique
+  bytes         Int
+  sha256        String
+  uploadedAt    DateTime    @default(now()) @db.Timestamptz(3)
+}
+
+model Payment {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @unique @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id])
+  amount        Int         @default(50000)
+  reference     String      @unique
+  mode          String
+  outcome       Outcome     @default(PENDING)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  correlationId String
+  active        Boolean     @default(false)
+  due           DateTime    @default(now()) @db.Timestamptz(3)
+  ledger        Ledger?
+  receipts      Receipt[]
+  attempts      Attempt[]
+
+  @@index([active, due])
+}
+
+model Ledger {
+  paymentId  String   @id @db.Uuid
+  payment    Payment  @relation(fields: [paymentId], references: [id])
+  amount     Int
+  reference  String   @unique
+  recordedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+model Receipt {
+  id         String   @id @default(uuid()) @db.Uuid
+  paymentId  String   @db.Uuid
+  payment    Payment  @relation(fields: [paymentId], references: [id])
+  status     String
+  sentAt     DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([paymentId])
+}
+
+model Attempt {
+  id        String   @id @default(uuid()) @db.Uuid
+  paymentId String   @db.Uuid
+  payment   Payment  @relation(fields: [paymentId], references: [id])
+  action    String
+  result    String
+  at        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([paymentId, at])
+}
+
+model History {
+  id            String      @id @default(uuid()) @db.Uuid
+  applicationId String      @db.Uuid
+  application   Application @relation(fields: [applicationId], references: [id])
+  transition    String
+  version       Int
+  correlationId String
+  at            DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([applicationId, version])
 }

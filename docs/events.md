@@ -52,3 +52,24 @@ CONCURRENCY controls serial consumer slots, PREFETCH bounds buffered messages pe
 ## Boundaries
 
 At-least-once delivery does not guarantee exactly-once external effects. Add business uniqueness for different IDs describing the same operation. Use stable vendor keys and reconciliation for money, object writes and notifications. This local single-node broker cannot survive volume loss. Demo AMQP uses shared credentials and plaintext inside Compose. Use TLS, scoped identities, protected DLQ access and monitored backlog before production. Never put secrets or real personal data in events or errors.
+
+## Candidate workflow v1
+
+application-service commits a History row, increments Application.version and inserts an OutboxEvent for every transition below in the same PostgreSQL transaction. Exchange ph.events, routing key candidate.<eventType>.v1. Envelope aggregateId is the application UUID and aggregateVersion is its incremented integer version. All events include applicationId, examId and stage. Payment events also include paymentId. Never publish identifying profile data, credentials, raw images or payment secrets. HTTP correlation IDs flow into the outbox. Reconciliation events use the original payment request correlation ID.
+
+| Event type | Meaning | Stage |
+|---|---|---|
+| application.created | Draft saved with profile and preferences | DRAFT |
+| application.updated | Draft details changed | DRAFT |
+| application.photographed | Private photo reference committed | DRAFT |
+| application.submitted | Submitted with outstanding fee | SUBMITTED |
+| application.waived | Submitted under full waiver | WAIVED |
+| payment.requested | Unique payment operation reserved | SUBMITTED |
+| payment.unknown | Timeout or inaccessible provider | SUBMITTED |
+| payment.failed | Failed gateway query | SUBMITTED |
+| payment.review | Contradictory observations | SUBMITTED |
+| payment.succeeded | Fee receipt and ledger entry committed | PAID |
+
+payment-worker binds candidate.# to durable quorum queue ph.candidate.reconciliation.v1, with the standard .retry.1000, .retry.5000, .retry.30000 and .dead suffixes. The relay retains publications when this binding is not ready. The worker records inbox receipts for all these transitions. Only payment.requested activates the persistent reconciliation job in the same transaction as its receipt. Delayed activation is conditional on a pending, inactive payment. Replayed jobs retain a stable reference. A separate loop in that worker claims due work for 15 seconds. It polls unresolved operations every three seconds, independently of bounded broker handoff retries.
+
+Future exam-service integration should bind its own queue before accepting eligible events (application.waived or payment.succeeded) and obtain required applicant data through an authorized owner interface or snapshot. No allocation consumer exists yet.

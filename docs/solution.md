@@ -53,7 +53,7 @@ Numbers follow the assessment. Assumptions below need validation.
 
 | ID | Acceptance target | Status |
 |---|---|---|
-| 1 | Payment timeout and duplicate success, one an hour late | NOT IMPLEMENTED |
+| 1 | Payment timeout and duplicate success, one an hour late | PASS (Step 4, simulated hour) |
 | 2 | 900k accessible assignments, capacity and identical rerun | NOT IMPLEMENTED |
 | 3 | 900 displaced three days before exam, minimal moves, revoke, reissue and notify once | NOT IMPLEMENTED |
 | 4 | 900k background cards, kill midway, no gaps or duplicates | NOT IMPLEMENTED |
@@ -74,7 +74,7 @@ Numbers follow the assessment. Assumptions below need validation.
 
 ## Evidence and limitations
 
-Step 2 covers service skeletons and infrastructure only. No business tests, load measurements or deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
+Step 4 adds candidate and fee tests. No load measurements or public deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
 
 ## Step 2 infrastructure decisions
 
@@ -92,3 +92,29 @@ Step 2 covers service skeletons and infrastructure only. No business tests, load
 - **External effects.** Local SQL cannot prove what a vendor did after a timeout. Require provider operation keys, queryable outcomes and reconciliation before claiming stronger guarantees.
 
 See [events](events.md) for transport semantics. AI assisted the implementation and integration tests. These infrastructure checks do not cover business invariants or scenario 17.
+
+## Step 4 | Application and fee decisions
+
+The assessment on page 4 says “An applicant pays. The gateway times out, then sends the success callback twice, one of them an hour late.” Finance requires one exam fee per applicant. Page 3 sets INR 500, full eligible waiver and potentially inconsistent callback and query results. Invariant 1 governs charging and invariant 10 protects candidate records. Objection fees and their refunds belong to Scenario 9 and remain unimplemented. The form deadline printed in the brief differs from the supplied planning deadline of 20 December 2026, 17:00 IST. Neither defines candidate eligibility dates.
+
+### Policy assumptions
+
+- One account per normalized email, one application per account and examination. The demo has one exam. Email verification, identity deduplication across multiple accounts, age limits and documentary eligibility are unspecified and excluded. The reviewer configures full waiver eligibility before submission. Scribe and ground-floor flags are recorded separately. Three distinct numbered preferences represent the fictional 30 districts.
+- UTC server clock, inclusive opening and exclusive cutoffs. Sample application window [2026-01-01, 2030-01-01), new fee initiation before 2030-01-02. A timely operation may settle later. Repeated requests return the existing reference even after the cutoff. Injected clock checks cover both boundaries. The simulator clock only advances the selected operation's callback timestamp.
+- DRAFT permits profile, district and photo edits. Submission requires all details and a stored photo. It changes the application to SUBMITTED with a fee due or WAIVED with no payment. Only successful reconciliation changes SUBMITTED to PAID. Row locks serialize edits, submission and initiation. The submitted photo is frozen in this slice. Scenario 5 needs a separate versioned replacement workflow.
+- JPEG or PNG up to 1 MiB and 16 million decoded pixels are demonstration limits. Sharp verifies and re-encodes to JPEG, removes metadata and bounds image dimensions. The application role can only get and put candidate photo objects. MinIO upload precedes metadata commit. A failed commit or replaced draft can leave an unreferenced private object. Future cleanup should compare object keys with Photo.object, protect in-flight uploads with a grace interval and recheck references before deletion. No automated deletion is active.
+
+### Money and reconciliation
+
+1. Payment.id identifies the single job. A unique application foreign key prevents competing initiations. The immutable reference is the gateway operation key. Initiation commits PENDING, history and payment.requested together. The RabbitMQ inbox activates the job, then the worker claims it without holding a SQL transaction over HTTP.
+2. The simulator uses Node's built-in SQLite on its private volume to keep a single operation per reference independent of the service databases. It records the debit before a timeout. A replay increments call count without repeating the debit. The same operation key is reused when no operation can be found. This is a local simulator contract, with no claim of guaranteed real vendor behavior.
+3. HTTP acceptance keeps PENDING. Transport failure or timeout becomes UNKNOWN. HMAC-SHA256 callbacks append individual Receipt rows and wake active polling. The worker queries the authenticated gateway and records observations in Attempt. Pending evidence remains open. Consistent FAILED ends the attempt. Conflicting terminal evidence before settlement enters REVIEW, including a later success callback after a failed query. A verified SUCCESS query for the same operation, 50,000 paise and one charge permits settlement absent opposing evidence. Late negative callbacks after settlement are retained without reversal. FAILED and REVIEW block further debits. Their manual resolution and legitimate fresh retries after definitive failure are future work.
+4. SUCCEEDED, one Ledger row keyed by payment, application PAID, history and payment.succeeded share one transaction under the application lock. Duplicate success callbacks cannot add another posting. If a worker dies, durable messages or lease expiry permit recovery. Outbox publication and consumption remain at least once. Callback deliveries can be repeated and are separately auditable.
+5. Demo risk boundaries include shared local candidate credentials, synthetic-only data, HTTP on loopback, eight-hour server-side sessions with hashed tokens, salted scrypt password hashes, HttpOnly SameSite=Strict cookies and a required custom mutation header without cross-origin grants. Use TLS and Secure cookies, authentication throttling, session expiry cleanup, secret rotation and independent security review before public hosting. The gateway key is generated in a private named volume. The reviewer password is derived locally and must stay out of Git. The MinIO client is from a digest-pinned community build. No external payment or card capture.
+
+### Executed evidence
+
+- Docker runner on a fresh synthetic account observed TIMEOUT after one simulator debit, UNKNOWN with zero local postings, then PAID after the first success. The second authenticated success was delivered with sentAt exactly 3,600,000 ms later. Two receipts, one external charge, one 50,000-paise ledger entry, one success transition and one consumer-confirmed success event. This advances virtual time, without waiting a wall-clock hour.
+- Nine candidate tests and eighteen transport tests passed with zero skips. Eight simultaneous initiations returned one operation. Rollback, stale callbacks, conflicting responses, waiver, private image access, malformed uploads and cutoff boundaries were exercised. Separate recovery script stopped the payment worker before initiation and verified one debit and posting after restart. This is distinct from the transport suite's SIGKILL test.
+- Browser verification used a fresh synthetic registration, saved preferences, uploaded the generated demo photo, reviewed and submitted, observed pending then paid, refreshed and signed back in to verify the dashboard. Mobile viewport and browser upload via native file chooser were not separately exercised.
+- AI assisted implementation, documentation and test execution. Review still needed for production security and unimplemented scenarios.

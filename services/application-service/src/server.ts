@@ -1,4 +1,4 @@
 import { start } from '@parikshahub/shared'
-import { app, disconnect } from './app'
+import { app, disconnect, seed } from './app'
 
-start(app, disconnect)
+seed().then(() => start(app, disconnect))

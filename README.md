@@ -2,7 +2,7 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 3.** Service skeletons, event transport, independent relays and an infrastructure probe. All 18 scenarios remain unimplemented. First milestone targets 1, 2, 4, 7 and 10.
+**Step 4.** Candidate applications and simulated fees are operational locally. Scenario 1 passed. The other 17 assessment scenarios remain unimplemented.
 
 ## Local startup
 
@@ -12,7 +12,7 @@ From the repository root with Docker and Compose v2 or newer running Linux conta
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for nine healthy containers, four running relays, one running probe worker and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe and payment workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -30,7 +30,7 @@ Stop with `docker compose down`. Named volumes persist. Reuse the startup comman
 - apps/web contains React and Vite. Nginx serves the compiled page and proxies API requests.
 - services contains four independently started APIs, each with its own Prisma schema, generated client and PostgreSQL role. packages/shared provides HTTP lifecycle, validation, Pino logging, correlation and probe helpers.
 - infrastructure holds database and private bucket initialization plus proxy configuration. PostgreSQL, Redis, RabbitMQ with management and MinIO use the Compose network without host port mappings.
-- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. Simulators, scenarios and load-tests remain future work.
+- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. simulators contains the payment gateway. scenarios contains the Scenario 1 runner. Load testing is future work.
 
 Defaults in .env.example are disposable local demo values. Override via ignored .env before first initialization. Use URL-safe values. Existing database and broker credentials do not rotate on restart. Never reuse these defaults in production or expose this stack publicly.
 
@@ -38,7 +38,7 @@ Defaults in .env.example are disposable local demo values. Override via ignored 
 
 Use Node 22.20 and npm 10. Run `npm ci`, `npm run generate`, `npm run typecheck` and `npm run build` in order. Root `npm run dev` runs Compose in the foreground. To edit the landing page alone use `npm run dev -w apps/web` on a free port. API proxying is configured in Compose.
 
-Each service deploys its own OutboxEvent and ProcessedEvent migration. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
+Each service deploys its own OutboxEvent and ProcessedEvent migration. Only application-service has candidate business tables. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
 
 See [solution and scenario status](docs/solution.md) and [engineering guidance](AGENTS.md).
 
@@ -62,3 +62,52 @@ docker compose start probe-worker
 ```
 
 See [event contracts and recovery](docs/events.md) for retry configuration, queue names and limits.
+
+## Candidate portal and local gateway
+
+Open [the portal](http://127.0.0.1:5173) after startup. This local demonstration accepts synthetic data only. The default examination runs from 1 January 2026 to 1 January 2030 UTC (exclusive), with payment initiation closing 2 January 2030 UTC. These are sample dates, independent of the assessment submission deadline.
+
+1. Register with a new synthetic address such as a unique name at example.test and a disposable password of at least ten characters. A seeded candidate is also available as `candidate@example.test` with local-only password `Candidate-demo-2026`. Use a fresh account to repeat a completed application.
+2. Start an application. Save a fictional name, past birth date, three different district choices and any accessibility needs.
+3. Upload a synthetic JPEG or PNG up to 1 MiB or select **Use a synthetic demo photo**. Review the details and submit. Submitted records are locked in this version.
+4. Select **Simulate ₹500 payment**. No financial details are collected. The worker normally confirms the fee after a status query. Refresh or sign in again to inspect the durable state.
+
+### Reproducible checks
+
+Run these from the repository root after `docker compose up --build -d`.
+
+```sh
+docker compose run --rm scenario1
+docker compose run --rm candidate-tests
+docker compose run --rm tests
+```
+
+The first command needs no setup beyond the running stack. It creates a fresh synthetic applicant, triggers a real HTTP timeout after an external debit, sends two authenticated success callbacks an hour apart on a per-operation virtual clock, and checks both databases, event processing and history. Tests retain uniquely named synthetic records. No reset is required.
+
+To test worker downtime separately in PowerShell, run `./tests/recovery.ps1` from the root. It briefly stops only payment-worker, initiates a fee, verifies pending publication, starts the worker in a finally block and checks recovery. Run separately from the other suites.
+
+### Reviewer API
+
+The local reviewer is `reviewer@example.test`. Retrieve the generated demo password only from your own local container. Keep this output private.
+
+```sh
+docker compose exec application-service node -p "require('./services/application-service/dist/domain').adminPassword()"
+```
+
+The reviewer UI identifies the account. Fault controls are API-only. Prefix the following paths with `/api/application` at the frontend origin. Use JSON, a cookie jar and the `X-Portal: 1` header for mutations. Use separate sessions for reviewer and candidate.
+
+| Method and path | Request or result |
+|---|---|
+| GET /exam | Exam and UTC windows |
+| POST /register, /login | email, password. Sets an eight-hour HTTP-only session cookie |
+| GET /me, POST /logout | Current identity or invalidate session with {} |
+| GET /applications | Own profile, waiver flag, application, payment and transition history |
+| POST /applications, PUT /applications/:id | name, birth (YYYY-MM-DD), districts (three distinct integers 1–30), ground and scribe booleans |
+| GET or PUT /applications/:id/photo | Private JPEG read or raw PNG/JPEG upload with matching Content-Type |
+| POST /applications/:id/submit, /pay under the same ID | Send {}. Payment returns the same ID and reference on retry |
+| POST /admin/configure | Reviewer only. Before submission send {"email":"example@example.test","waiver":false,"mode":"timeout"} for a registered candidate |
+| GET /admin/status/:ref | Reviewer only. Gateway status, amount, debit count and call count |
+| POST /admin/deliver | Reviewer only. Send {"ref":"payment-reference","status":"SUCCESS","advance":0}, then repeat with advance 3600 |
+| POST /gateway/callback | Internal simulator HMAC over raw JSON. Browser credentials cannot authorize this endpoint |
+
+Modes are success (default), failed, pending, timeout and conflict. Configure before initiating the fee. For pending send SUCCESS or FAILED after acceptance. For timeout, wait for UNKNOWN before sending SUCCESS twice. For conflict, send SUCCESS to produce a contradictory FAILED query. Stale PENDING and FAILED callbacks can be sent after success to verify terminal behavior. Advance is seconds on that operation only. No public clock controls or real gateway are involved.

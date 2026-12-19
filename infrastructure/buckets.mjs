@@ -12,3 +12,24 @@ for (const bucket of ['candidate-photos', 'admit-cards', 'answer-sheets']) {
   if (response.status !== 403) throw new Error(bucket + ' anonymous status ' + response.status)
   console.log(bucket, 'private', response.status)
 }
+
+import {randomBytes} from 'node:crypto'
+import {existsSync,readFileSync,writeFileSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+const path = '/app/photo-access/key'
+if (!existsSync(path)) writeFileSync(path, randomBytes(24).toString('hex'),{flag:'wx',mode:0o600})
+const policy = {Version:'2012-10-17',Statement:[{Effect:'Allow',Action:['s3:GetObject','s3:PutObject'],Resource:['arn:aws:s3:::candidate-photos/*']}]}
+writeFileSync('/tmp/photos.json',JSON.stringify(policy))
+function mc(...args) {
+  try {
+    return execFileSync('mc',['--config-dir','/tmp/config',...args],{stdio:'pipe'}).toString()
+  } catch (error) {
+    console.error(error.stderr?.toString().replaceAll(process.env.MINIO_ROOT_PASSWORD,'***').replaceAll(readFileSync(path,'utf8'),'***'))
+    process.exit(1)
+  }
+}
+mc('alias','set','local','http://minio:9000',process.env.MINIO_ROOT_USER,process.env.MINIO_ROOT_PASSWORD)
+mc('admin','policy','create','local','portal-photos','/tmp/photos.json')
+mc('admin','user','add','local','portal-photos',readFileSync(path,'utf8'))
+if (!mc('admin','user','info','local','portal-photos').match(/PolicyName:\s*portal-photos/))
+  mc('admin','policy','attach','local','portal-photos','--user','portal-photos')

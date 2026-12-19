@@ -5,6 +5,8 @@
 !services/**
 !apps/**
 !infrastructure/**
+!simulators/*.mjs
+!scenarios/*.mjs
 !workers/*.mjs
 !tests/*.mjs
 **/node_modules
