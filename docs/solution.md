@@ -1,0 +1,77 @@
+# ParikshaHub | Initial design
+
+Planning only. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+
+## Derived requirements and architecture
+
+Around 900,000 applicants compete for roughly 3,200 posts across 30 districts, 450 centres (200-1,200 seats), three shifts over two days. Each shift has a distinct 150-question paper.
+
+~~~mermaid
+flowchart LR
+  UI[React / Vite] --> A[application-service]
+  UI --> X[exam-service]
+  UI --> E[evaluation-service]
+  UI --> P[publication-service]
+  A <--> B[RabbitMQ]
+  X <--> B
+  E <--> B
+  P <--> B
+  B <--> W[Independent owner-specific workers]
+  W --> M[MinIO]
+  P --> R[Redis]
+~~~
+
+Each service owns a logical PostgreSQL database accessible only by its API and workers.
+
+| Owner | Authority and rationale | Independent workers |
+|---|---|---|
+| application-service | Identity, profile versions, applications, waivers and one financial ledger keep charges consistent | Payment reconciliation and refunds |
+| exam-service | Inventory, attendance, assignments and cards share validity rules | Allocation, urgent and bulk rendering, status and QR projections |
+| evaluation-service | Scan manifests, review, objections, keys and marks share provenance | Ingest, score, recompute statistics and rank |
+| publication-service | Release clock, revisions, selections and delivery history isolate peak reads from scoring | Build snapshots, notify candidates and deliver signed department changes |
+
+**Decision 1.** RabbitMQ supports durable queues, manual acknowledgements and publisher confirms. Reserve separate urgent capacity and bound prefetch. Commit outbox events with state, confirm routing before marking sent and use transactional inboxes plus unique effect keys on replay. Include event ID, aggregate sequence, schema version, correlation and causation IDs. Buffer gaps, tolerate additive fields and adapt old versions. Retry with bounded backoff, alert on dead letters and redrive by original ID.
+
+**Decision 2.** Keep immutable objects in private MinIO and checksums and references in PostgreSQL. Reconcile incomplete writes and orphans. Build independent card status, QR and result readers from retained history. Redis accelerates reads. Require authoritative validity checks for revocable artifacts and fail closed when freshness is uncertain.
+
+## Stakeholder conflicts and invariant checks
+
+Numbers follow the assessment. Assumptions below need validation.
+
+1. **Finance.** Charge INR 500 once per applicant and exam or record a full eligible waiver. Charge INR 100 per challenged question. Use one gateway key per obligation and one refund key per upheld objection. Deduplicate callbacks. Query uncertain outcomes and quarantine conflicting evidence without charging again. Assume provider idempotency and eventual authoritative reconciliation.
+2. **Capacity.** Enforce unique physical seats per centre and shift. Model ground-floor and scribe resources explicitly. Verify feasibility before activating a complete plan.
+3. **Fairness.** Assume preference rounds 1-3, then application time and stable ID within each round. Use deterministic constrained matching preserving accessible seats with fixed shift and seat order. Require one assignment per eligible candidate in an active snapshot. Atomically switch snapshots. Freeze unaffected assignments on cancellation. Clarify fallback districts, scribe capacity and infeasible demand.
+4. **Hubs.** Expect 200,000 images nightly across 30 hubs. Persist multipart progress and verify checksums before acceptance. Deduplicate by exam, shift and sheet ID across hubs. Flag conflicting images. Require confirmed attendance before scoring, flag absent conflicts and route unreadable sheets to review. Other sheets proceed. Enforce one score per sheet and scoring version.
+5. **Experts and helpdesk.** Retain image digest, reviewed responses, key version, raw breakdown and normalisation version. Award +1 for any accepted answer, -0.25 for wrong, zero for blank and +1 for dropped questions even if blank. Compute (raw - shift mean) / shift SD * overall SD + overall mean. Assume population SD over confirmed scored candidates and half-up rounding to two decimals at the end. Block zero shift SD pending policy. Rank descending, then fewer wrong, earlier birth date. Confirm residual ties and post assignment policy.
+6. **Chairman versus review backlog.** Freeze expected sheets from reconciled attendance. A final key event starts a durable run. Rescore affected sheets, verify every shift against the final key, recompute global and shift statistics, then ranks and a sealed snapshot. Resume failed stages by run ID. Block incomplete runs including unresolved reviews and alert if late. Gate all reads on shared injected time and active release metadata, including cache hits. Assume provisional comparisons remain private until authorized release. Size for 2 million first-hour lookups (about 556/s average) with scoring offline.
+7. **Corrections.** Append numbered revisions with reasons and candidate deltas. Persist signed, ordered selection changes for roughly 40 departments. Retry offline endpoints, retain pending deliveries for replay and require deduplication and acknowledgement. Immediate receipt during downtime is impossible.
+8. **Revocation.** Generate one versioned PDF with photo, centre, shift and opaque online QR per candidate. Check current card or selection version on every verification and download. Invalidate before issuing replacements. Printed copies require online verification. Plan for 900,000 downloads in 48 hours and show pending status.
+9. **IT versus cost.** 900,000 notifications in 30 minutes require 500/s. SMS at 100/s permits only 180,000 attempts with about 2% silent loss. Route at least 720,000 directly to alternate channels plus fallback for missing receipts. Track delivery by candidate, revision and channel. Require provider deduplication, sufficient WhatsApp throughput and reliable receipts. Late receipts may cause cross-channel overlap. Confirm budget and whether the deadline means dispatch or confirmed delivery.
+10. **Privacy versus public QR.** Return validity only to anonymous callers. Authorize candidate-specific reads, restrict reviewers and departments to assigned records and keep personal data out of URLs and logs.
+
+## Scenario register
+
+| ID | Acceptance target | Status |
+|---|---|---|
+| 1 | Payment timeout and duplicate success, one an hour late | NOT IMPLEMENTED |
+| 2 | 900k accessible assignments, capacity and identical rerun | NOT IMPLEMENTED |
+| 3 | 900 displaced three days before exam, minimal moves, revoke, reissue and notify once | NOT IMPLEMENTED |
+| 4 | 900k background cards, kill midway, no gaps or duplicates | NOT IMPLEMENTED |
+| 5 | Photo change prioritizes just one replacement | NOT IMPLEMENTED |
+| 6 | Thousands download during generation with progress | NOT IMPLEMENTED |
+| 7 | Resume interrupted upload and deduplicate repeated batch | NOT IMPLEMENTED |
+| 8 | 3,000 manual reviews with independent scoring continuing | NOT IMPLEMENTED |
+| 9 | 12k paid objections and one refund per upheld item | NOT IMPLEMENTED |
+| 10 | Three changed answers and one drop, rescore, renormalise and explain differences | NOT IMPLEMENTED |
+| 11 | Crash during 300k rescores and recover | NOT IMPLEMENTED |
+| 12 | Simultaneous timed peak release with scoring offline | NOT IMPLEMENTED |
+| 13 | 900k SMS workload, rate cap, silent drops, fallback and channel deduplication | NOT IMPLEMENTED |
+| 14 | Correct one shift, rerank and reach department offline for a day | NOT IMPLEMENTED |
+| 15 | Late reordered attendance and absent-sheet conflict | NOT IMPLEMENTED |
+| 16 | Quarantine corrupt image, alert and continue | NOT IMPLEMENTED |
+| 17 | Mixed event versions coexist | NOT IMPLEMENTED |
+| 18 | Rebuild deleted merit list exactly from history | NOT IMPLEMENTED |
+
+## Evidence and limitations
+
+No software, tests, load measurements or deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
