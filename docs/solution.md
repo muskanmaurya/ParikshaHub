@@ -1,6 +1,6 @@
-# ParikshaHub | Initial design
+# ParikshaHub | Submission evidence
 
-Local implementation through scheduled publication. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. Deployment and video remain submission deliverables.
+Local benchmarks and a separate public demonstration through scheduled publication. Scenarios 1, 2, 4, 7 and 10 exercise financial retries, allocation, crash recovery, upload integrity and versioned recalculation first. See [operations](operations.md) for the deployed environment and [README](../README.md) for access and video status.
 
 ## Derived requirements and architecture
 
@@ -18,31 +18,39 @@ flowchart LR
   P <--> B
   B <--> W[Independent owner-specific workers]
   W --> M[MinIO]
-  P --> R[Redis]
+  A --> AD[(application_db)]
+  X --> XD[(exam_db)]
+  E --> ED[(evaluation_db)]
+  P --> PD[(publication_db)]
+  P -->|session check| A
+  E -->|roster| X
+  X -->|card sources| A
+  W -->|publication import| E
+  P -. readiness .-> R[Redis]
 ~~~
 
 Each service owns a logical PostgreSQL database accessible only by its API and workers.
 
 | Owner | Authority and rationale | Independent workers |
 |---|---|---|
-| application-service | Identity, profile versions, applications, waivers and one financial ledger keep charges consistent | Payment reconciliation and refunds |
-| exam-service | Inventory, attendance, assignments and cards share validity rules | Allocation, urgent and bulk rendering, status and QR projections |
-| evaluation-service | Scan manifests, review, objections, keys and marks share provenance | Ingest, score, recompute statistics and rank |
-| publication-service | Release clock, revisions, selections and delivery history isolate peak reads from scoring | Build snapshots, notify candidates and deliver signed department changes |
+| application-service | Accounts, profiles, applications, waiver and fee ledger share one transaction boundary | Payment reconciliation |
+| exam-service | Inventory, assignments and cards share validity rules | Eligibility, allocation and card generation |
+| evaluation-service | Scan manifests, exceptions, keys and marks share provenance | Ingest, score, recompute statistics and rank |
+| publication-service | Schedules and immutable editions isolate reads from scoring | Import final snapshots |
 
-**Decision 1.** RabbitMQ supports durable queues, manual acknowledgements and publisher confirms. Reserve separate urgent capacity and bound prefetch. Commit outbox events with state, confirm routing before marking sent and use transactional inboxes plus unique effect keys on replay. Include event ID, aggregate sequence, schema version, correlation and causation IDs. Buffer gaps, tolerate additive fields and adapt old versions. Retry with bounded backoff, alert on dead letters and redrive by original ID.
+**Decision 1.** RabbitMQ supports durable queues, manual acknowledgements and publisher confirms. Reserve separate urgent capacity and bound prefetch. Commit outbox events with state, confirm routing before marking sent and use transactional inboxes plus unique effect keys on replay. Include event ID, aggregate sequence, schema version, correlation and causation IDs. Accept additive envelope fields and quarantine unsupported versions. No general gap buffer or legacy adapter. Inspect dead letters manually.
 
-**Decision 2.** Keep immutable objects in private MinIO and checksums and references in PostgreSQL. Reconcile incomplete writes and orphans. Build independent card status, QR and result readers from retained history. Redis accelerates reads. Require authoritative validity checks for revocable artifacts and fail closed when freshness is uncertain.
+**Decision 2.** Keep immutable objects in private MinIO and checksums and references in PostgreSQL. Reconcile incomplete writes and orphans. Read current card validity from exam state and released results from publication tables. Redis is probed for readiness. Result lookup does not depend on a Redis cache. Require authoritative validity checks for revocable artifacts and fail closed when freshness is uncertain.
 
 ## Stakeholder conflicts and invariant checks
 
-Numbers follow the assessment. Assumptions below need validation.
+These are derived obligations and proposed policies, including unbuilt work. The evidence matrix below defines actual coverage.
 
 1. **Finance.** Charge INR 500 once per applicant and exam or record a full eligible waiver. Charge INR 100 per challenged question. Use one gateway key per obligation and one refund key per upheld objection. Deduplicate callbacks. Query uncertain outcomes and quarantine conflicting evidence without charging again. Assume provider idempotency and eventual authoritative reconciliation.
 2. **Capacity.** Enforce unique physical seats per centre and shift. Model ground-floor and scribe resources explicitly. Verify feasibility before activating a complete plan.
 3. **Fairness.** Assume preference rounds 1-3, then application time and stable ID within each round. Use deterministic preference rounds with reserved accessible inventory and a fixed shift and seat order. Require one assignment per eligible candidate in an active snapshot. Atomically switch snapshots. Freeze unaffected assignments on cancellation. Clarify fallback districts, scribe capacity and infeasible demand.
-4. **Hubs.** Expect 200,000 images nightly across 30 hubs. Persist multipart progress and verify checksums before acceptance. Deduplicate by exam, shift and sheet ID across hubs. Flag conflicting images. Require confirmed attendance before scoring, flag absent conflicts and route unreadable sheets to review. Other sheets proceed. Enforce one score per sheet and scoring version.
-5. **Experts and helpdesk.** Retain image digest, reviewed responses, key version, raw breakdown and normalisation version. Award +1 for any accepted answer, -0.25 for wrong, zero for blank and +1 for dropped questions even if blank. Compute (raw - shift mean) / shift SD * overall SD + overall mean. Assume population SD over confirmed scored candidates and half-up rounding to two decimals at the end. Block zero shift SD pending policy. Rank descending, then fewer wrong, earlier birth date. Confirm residual ties and post assignment policy.
+4. **Hubs.** Expect 200,000 images nightly across 30 hubs. Persist whole-sheet checkpoints and verify checksums before acceptance. Deduplicate by exam, shift and sheet ID across hubs. Flag conflicting images. Require confirmed attendance before scoring, flag absent conflicts and route unreadable sheets to review. Other sheets proceed. Enforce one score per sheet and scoring version.
+5. **Experts and helpdesk.** Retain image digest, reviewed responses, key version, raw breakdown and normalisation version. Award +1 for any accepted answer, -0.25 for wrong, zero for blank and +1 for dropped questions even if blank. Compute (raw - shift mean) / shift SD * overall SD + overall mean. Assume population SD over confirmed scored candidates and half-up rounding to two decimals at the end. Use the overall mean for zero shift SD. Rank descending, then fewer wrong, earlier birth date. Confirm residual ties and post assignment policy.
 6. **Chairman versus review backlog.** Freeze expected sheets from reconciled attendance. A final key event starts a durable run. Rescore affected sheets, verify every shift against the final key, recompute global and shift statistics, then ranks and a sealed snapshot. Resume failed stages by run ID. Block incomplete runs including unresolved reviews and alert if late. Gate all reads on shared injected time and active release metadata, including cache hits. Assume provisional comparisons remain private until authorized release. Size for 2 million first-hour lookups (about 556/s average) with scoring offline.
 7. **Corrections.** Append numbered revisions with reasons and candidate deltas. Persist signed, ordered selection changes for roughly 40 departments. Retry offline endpoints, retain pending deliveries for replay and require deduplication and acknowledgement. Immediate receipt during downtime is impossible.
 8. **Revocation.** Generate one versioned PDF with photo, centre, shift and opaque online QR per candidate. Check current card or selection version on every verification and download. Invalidate before issuing replacements. Printed copies require online verification. Plan for 900,000 downloads in 48 hours and show pending status.
@@ -58,27 +66,52 @@ Numbers follow the assessment. Assumptions below need validation.
 | 3 | 900 displaced three days before exam, minimal moves, revoke, reissue and notify once | NOT IMPLEMENTED |
 | 4 | 900k background cards, kill midway, no gaps or duplicates | PASS (Step 6, 900,000 PDFs) |
 | 5 | Photo change prioritizes just one replacement | NOT IMPLEMENTED |
-| 6 | Thousands download during generation with progress | NOT IMPLEMENTED |
+| 6 | Thousands download during generation with progress | PARTIAL (status and download exist, no thousand-client test) |
 | 7 | Resume interrupted upload and deduplicate repeated batch | PASS (Step 7, two hubs) |
-| 8 | 3,000 manual reviews with independent scoring continuing | NOT IMPLEMENTED |
+| 8 | 3,000 manual reviews with independent scoring continuing | PARTIAL (REVIEW isolation only, no 3,000-sheet human queue) |
 | 9 | 12k paid objections and one refund per upheld item | NOT IMPLEMENTED |
 | 10 | Three changed answers and one drop, rescore, renormalise and explain differences | PASS (Step 8, three shifts) |
-| 11 | Crash during 300k rescores and recover | NOT IMPLEMENTED |
-| 12 | Simultaneous timed peak release with scoring offline | PARTIAL (scaled outage verified) |
+| 11 | Crash during 300k rescores and recover | PARTIAL (60-sheet recovery only) |
+| 12 | Simultaneous timed peak release with scoring offline | PARTIAL (scaled outage verified, peak unmet) |
 | 13 | 900k SMS workload, rate cap, silent drops, fallback and channel deduplication | NOT IMPLEMENTED |
-| 14 | Correct one shift, rerank and reach department offline for a day | NOT IMPLEMENTED |
-| 15 | Late reordered attendance and absent-sheet conflict | NOT IMPLEMENTED |
-| 16 | Quarantine corrupt image, alert and continue | NOT IMPLEMENTED |
+| 14 | Correct one shift, rerank and reach department offline for a day | PARTIAL (versioned release and rank changes supported, no formula repair or department delivery) |
+| 15 | Late reordered attendance and absent-sheet conflict | PARTIAL (attendance gates only, no offline feed) |
+| 16 | Quarantine corrupt image, alert and continue | PARTIAL (invalid input rejected and ambiguous marks isolated, no alert or corrupt-queue proof) |
 | 17 | Mixed event versions coexist | NOT IMPLEMENTED |
 | 18 | Rebuild deleted merit list exactly from history | NOT IMPLEMENTED |
 
 ## Evidence and limitations
 
-Step 4 adds candidate and fee tests. No load measurements or public deployment yet. Plan seeded fault runs with invariant checks, randomized allocation and upload retries, and comparison of replayed snapshot hashes. Report scaled fixtures separately from full-volume evidence. AI assisted extraction, analysis and drafting. All ten extracted pages were reviewed. Independent human verification remains pending.
+**5 PASS, 7 PARTIAL, 0 IMPLEMENTED BUT UNVERIFIED, 6 NOT IMPLEMENTED.** PASS refers to recorded executions on local Docker Compose with synthetic fixtures. PARTIAL requires a working subset. Infrastructure hooks alone do not qualify. Runners are separate commands, without a common seed or universal invariant checker. The AWS walkthrough is functional evidence only. No 900,000-person end-to-end test exists. The public walkthrough uses a linked synthetic merit fixture separately from the candidate application and card. Local results were recorded on a development machine using Linux containers and Docker Compose. Host CPU and RAM quotas were not consistently recorded. The best short lookup stage reached 280.4/s against 555.6/s required, with rising tail latency. See [stage measurements and caveats](operations.md).
+
+### Architecture gaps against the brief
+
+The shared clock supports injected tests. There is no global runtime time-control interface. Correlation IDs help trace requests and jobs, but complete propagation through all service calls is unverified. Scoring and normalization share one evaluation campaign, followed by a completion event and explicit reviewer schedule. The formula identifier and statistics are persisted but formula logic is in code. Schema v1 tolerates extra envelope fields without general cross-version translation. Card status and QR checks require exam-service. Result lookup still requires application-service. Rebuilding all three views from retained history has not been demonstrated.
+
+### Invariant evidence
+
+| PDF | Mechanism and executed evidence | Remaining boundary |
+|---|---|---|
+| 1 | Unique obligation, stable gateway reference and ledger. Scenario 1 and payment sequences checked one debit at most and no duplicate success. | No objection refunds. External safety depends on vendor idempotency. |
+| 2 | Seat uniqueness and capacity checks on run activation. Scenario 2 checked 900,000 assignments. | No cancellation workflow or randomized capacity suite. |
+| 3 | One active allocation pointer, stable ordering and checksums. Scenario 2 compared two complete runs. | Insufficient supply leaves explicit unallocated decisions. No guarantee of feasibility. |
+| 4 | Unique sheet identity and calculation-specific score. Scenario 7 compared objects after resume and replay. Scenario 10 checked 120 score rows across two versions. | No randomized ingestion test or regional disaster test. |
+| 5 | Image checksum, answer snapshot, paper version and calculation identify each mark. Scenario 10 independently compared raw and normalized marks and explanations. | Synthetic recognition and a maximum roster of 500. |
+| 6 | Final snapshot count and time gate. Publication tests checked 60 identities at T−1 ms and T. Scenario 12 exercised scoring outage. | Attested roster, clock accuracy and session service required. Peak unmet. |
+| 7 | Immutable editions and key reasons. Publication regression verified explanations and stale replay. | Latest released edition per exam in candidate view. No department revision delivery. |
+| 8 | Online current-version check on QR and download. Card tests cover obsolete cards. | No selection service or recall of offline copies. |
+| 9 | No delivery implementation or passing test. | Vendor receipts and channel deduplication remain open. |
+| 10 | Owner-scoped APIs, restricted objects and validity-only QR. Candidate, card, scan authorization and publication tests exercised access boundaries. | Shared demo roles, no independent security audit. |
+
+**Randomized evidence.** The independent local rerun of seeds 101–110 passed 10/10, 200 actions in 28.15 s. Candidate regressions passed 9/9. The model checks payment state, fees, history and eligibility outbox after settled actions. It does not test downstream allocation or all ten invariants. See [commands](../README.md#seeded-payment-integration-tests).
+
+**Trade-offs.** Direct database joins would reduce calls but couple ownership. Session checks and authenticated snapshot APIs preserve ownership at an availability cost. A single synchronous write to SQL and RabbitMQ could leave a committed change without an event. Retained outboxes cost storage and permit redelivery. Deterministic preference rounds favor explainability over global optimization. Full recalculation avoids inconsistent global statistics at the cost of bounded scale. A separate publication copy costs import time and space but avoids live scoring joins. A read-time UTC gate avoids dependence on a timer job at release.
+
+**AI disclosure.** AI assisted requirements extraction, design, implementation, tests, debugging and documentation. Checks included executed scenario assertions, independent score comparisons, worker kills, regression suites and inspection against routes and schemas. The submitter independently reran payment tests and manually verified the deployed candidate and reviewer paths through publication and explanations. These checks do not constitute exhaustive human code review.
 
 ## Step 2 infrastructure decisions
 
-- Use one locked npm workspace build and a common Node 22 image to avoid compiling four copies. Each container starts its own service with its own database URL. Only the database initializer receives all database passwords. PostgreSQL ownership and revoked public CONNECT isolate the four databases. Empty Prisma schemas permit real SQL probes without speculative tables.
+- Use one locked npm workspace build and a common Node 22 image to avoid compiling four copies. Each container starts its own service with its own database URL. Only the database initializer receives all database passwords. PostgreSQL ownership and revoked public CONNECT isolate the four databases. Prisma migrations now include service-owned domain tables.
 - Use a digest-pinned netvark/minio community build because the upstream image pulls failed. Review provenance and maintenance before any deployment. The SDK initializer creates missing buckets and enforces private access without deleting objects. The APIs receive no storage administrator keys.
 - Nginx serves the Vite build and resolves proxy targets via Docker DNS. Dependency probes currently open short-lived connections. Revisit pooling and narrow each readiness contract when real workflows exist, particularly independent publication reads. MinIO readiness measures server availability, not per-role object permissions.
 - Local verification covered npm installation, client generation, type checking, builds, Compose startup, direct and proxied HTTP checks, four owner connections, twelve rejected cross-database connections and repeat bucket initialization with anonymous HTTP 403. These checks do not establish scenario correctness.
@@ -224,7 +257,7 @@ The packaged runner on 19 December 2026 used batch d87584c4-1b7d-4061-b162-df4d6
 
 The runner compared all 100 private objects byte-for-byte, verified every SHA-256 and all 15,000 synthetic answers, and checked 100 unique logical rows, 100 receipts, zero gaps and 200 confirmed distinct outbox publications. It checked the future scoring queue without consuming messages. PASS in 16.626 seconds excluding setup. See docs/operations.md. The recovery test seeds a persisted abandoned processing lease and verifies the live worker reclaims it and the stale owner cannot commit. It does not kill the ingestion worker. No claim of scoring correctness, confirmed attendance, or Scenario 8 completion.
 
-The final regression run passed 18 infrastructure, nine candidate/payment, six allocation, three card and four scan tests (40 total, zero failures or skips). Scenario 1 passed within the candidate tests. The 900,000-record allocation and PDF benchmarks were not repeated. The reviewer panel compiled and awaits manual browser verification.
+The final regression run passed 18 infrastructure, nine candidate/payment, six allocation, three card and four scan tests (40 total, zero failures or skips). Scenario 1 passed within the candidate tests. The 900,000-record allocation and PDF benchmarks were not repeated. The later deployed walkthrough covered reviewer actions through release.
 
 ## Step 8 | Versioned merit preview
 
@@ -246,7 +279,7 @@ Verification passed 40 existing tests plus four scoring groups, including 200 se
 
 Reviewer GET /api/publication/admin/{exam} lists editions. POST /api/publication/admin/{id}/schedule requires a current complete final snapshot and one future UTC minute. Authorization freezes that version. The schedule is immutable. Later versions need separate authorization. GET /api/publication/mine uses session identity, no-store and a server-clock check on every read. A single SQL query selects the highest released version per exam before matching the candidate. Marks, rank and per-question and normalization changes come from publication_db. There is no public time override. The old explanation preview now also requires reviewer authentication.
 
-No timed background mutation is needed. The API release boundary is exact, while the UI refreshes every five seconds. Session validation still depends on application-service. The scoring limit is 500 candidates, with reviewer-attested or synthetic attendance. Peak availability and Scenario 12 remain unverified.
+No timed background mutation is needed. The API release boundary is exact, while the UI refreshes every five seconds. Session validation still depends on application-service. The scoring limit is 500 candidates, with reviewer-attested or synthetic attendance. Scenario 12 is PARTIAL. See the outage and load evidence below.
 
 Step 9 integration passed with 60 rows per edition. An isolated HTTP router using TestClock hid results at T minus 1 ms and released them at T. Another candidate saw no rows for this exam. Revised explanations matched. Replaying version 2 could not replace version 3. The original evaluation explanation route is now reviewer-only.
 

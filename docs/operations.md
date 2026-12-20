@@ -1,4 +1,6 @@
-# Admit card operations
+# Operations and deployment
+
+## Admit card operations
 
 ## Local measurements on 19 December 2026
 
@@ -38,11 +40,11 @@ On 19 December 2026 the packaged Scenario 7 run accepted 100 distinct sheets in 
 
 On 19 December 2026 the 60-sheet Scenario 10 fixture took 7.879 s to prepare, 0.341 s for the initial calculation and 0.616 s for the revision, measured through the API including polling. Total 25.351 s includes independent checks, 60 explanation requests and an intentionally blocked successor. These local timings are not production throughput estimates. Revisit the 500-person roster cap and in-memory ranking before scaling.
 
-Each replica consumes ready events (prefetch eight) and claims one campaign at a time. Scale across exams with the README commands. SQL checkpoints commit 20 scores at a time. A new claim replaces the fence after 30 seconds. The fourth failed attempt parks a campaign in BLOCKED or FAILED following delayed retries. Review attendance, missing input events, absent conflicts and review backlog before retry. A new roster needs a new numbered revision. Monitor expired leases, input dead letters, unpublished completion events and growth in the intentionally unconsumed publication queue. Historical input events alone never start calculations.
+Each replica consumes ready events (prefetch eight) and claims one campaign at a time. Scale across exams with the README commands. SQL checkpoints commit 20 scores at a time. A new claim replaces the fence after 30 seconds. The fourth failed attempt parks a campaign in BLOCKED or FAILED following delayed retries. Review attendance, missing input events, absent conflicts and review backlog before retry. A new roster needs a new numbered revision. Monitor expired leases, input dead letters, unpublished completion events and backlog on ph.publication.calculations.v1 and publication-worker health. Historical input events alone never start calculations.
 
 ## Publication
 
-Monitor publication-worker, the calculation queue and dead letters. Evaluation must be available to import an edition and authorize its schedule. After scheduling, lookup requires publication storage, application session validation and an accurate UTC clock. A scheduled version cannot be edited. No peak result-load measurement has been made.
+Monitor publication-worker, the calculation queue and dead letters. Evaluation must be available to import an edition and authorize its schedule. After scheduling, lookup requires publication storage, application session validation and an accurate UTC clock. A scheduled version cannot be edited. Short local tests follow. Sustained peak is unverified.
 
 ## Local release load · 19 December 2026
 
@@ -63,9 +65,36 @@ Zero HTTP errors, transport errors, timeouts and wrong responses across all eigh
 
 ### Deployment gates
 
-Only local Compose exists. Linux containers need Docker Compose v2, compatible image architecture and persistent volumes. Keep database, queue, Redis and object ports private. Only front the loopback web port (5173) with a trusted TLS proxy. Never forward loopback APIs 4001–4004. Set COOKIE_SECURE=true and CARD_ORIGIN to the HTTPS origin before creating campaigns. Existing QR codes retain their old origin. Replace all example passwords before first initialization. Keep generated volume keys private. Demo candidate access is shared, reviewer access requires the local reviewer credential, simulator controls require admin, and internal and gateway callback paths are now blocked on the web proxy. Isolate the demo, restrict reviewer access, rate-limit public traffic and review synthetic account seeding. Verify or replace digest-pinned community netvark MinIO and mc builds before hosting. Production TLS, secret provisioning, Linux host sizing and peak testing remain outstanding.
+The local stack binds to loopback. Use the cloud wrapper below for deployment. The benchmark figures above are local Compose measurements, not EC2 capacity estimates. Do not copy benchmark volumes to the demo.
 
 ## Ubuntu cloud demo
+
+[Public portal](https://parikshahub.13.53.46.203.sslip.io) on AWS EC2 Stockholm (eu-north-1), Ubuntu 24.04 LTS amd64, t3.small (2 vCPU, about 2 GiB RAM), 4 GiB swap and 30 GiB gp3 root disk. Docker Compose runs on one host behind Caddy. Permit TCP 80/443 publicly and SSH only from administrator addresses. Database, Redis, broker, storage and API traffic stay on private Docker networks. This host has no redundant failure domain.
+
+Latest operator observation, not a fresh audit probe: 21 running containers, two successful initialization exits, all four APIs and infrastructure checks healthy, 370 MiB available RAM, 419 MiB of 4 GiB swap used and 17 GB free disk. Candidate and reviewer workflows were manually exercised through published explanations. This is a functional demonstration. Do not run bulk scenarios here.
+
+The sslip.io hostname encodes the instance public IPv4 address. A stop/start can change it. Recheck DNS, TLS, cloud origin, README and submission links after any address change. Existing QR targets do not migrate. Keep the address stable during review.
+
+### Installation and checks
+
+For a **new** Ubuntu host only, provision swap and network rules first. Repeat the Ubuntu cloud setup from the [README](../README.md):
+
+~~~sh
+sudo apt update
+sudo apt install -y git openssl curl docker.io docker-compose-v2
+sudo systemctl enable --now docker
+sudo docker compose version
+git clone https://github.com/muskanmaurya/ParikshaHub.git
+cd ParikshaHub
+HOST=exam.example.org  # replace with the new host DNS name
+ph() { sudo sh infrastructure/cloud.sh "$@"; }
+ph init "$HOST"
+ph config -q
+ph up --build -d
+ph ps -a
+~~~
+
+On the existing machine set `HOST=parikshahub.13.53.46.203.sslip.io` for the checks below. Skip initialization.
 
 Follow the README fresh-VM commands. In a new SSH session run `cd ParikshaHub` and define `ph() { sudo sh infrastructure/cloud.sh "$@"; }` again. Use the same verified Git revision to reproduce the build. The cloud project is parikshahub-cloud. Do not run local Compose commands against it.
 
@@ -83,7 +112,10 @@ for api in application exam evaluation publication; do
 done
 curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/api/evaluation/internal/results/test" # 404
 curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/api/publication/mine" # 401
+# Optional only with measured spare CPU, RAM and database capacity
 ph up -d --no-deps --scale card-worker=2 card-worker
+ph up -d --no-deps --scale card-worker=1 card-worker
+# Planned maintenance only
 ph stop
 # Resume without clearing volumes
 ph up -d
@@ -91,4 +123,26 @@ ph up -d
 
 **Exposure.** Only Caddy publishes TCP 80/443. Its separate edge network reaches web. Caddy redirects HTTP, terminates TLS and replaces untrusted forwarding metadata. Express does not trust client proxy headers for authorization or cookie security. Nginx blocks internal and gateway callback routes. Simulator mutations require server-side reviewer authorization. Never expose Docker, database, cache, broker, object store or API ports. Verify public DNS including any AAAA record, host time, certificate issuance, cookies and QR destinations after launch. Keep reviewer credentials restricted. Use synthetic data only and limit this demonstration's lifetime.
 
-**Unresolved supply-chain risk.** Existing netvark/minio and netvark/mc are community builds pinned by digest. Pinning fixes bytes but does not authenticate their origin. No verified compatible upstream replacement was available locally. Review provenance or replace and retest both before public use. No VM or public TLS verification was performed. The 500-candidate calculation limit and Scenario 12 PARTIAL status remain.
+**Unresolved supply-chain risk.** Existing netvark/minio and netvark/mc are community builds pinned by digest. Pinning fixes bytes but does not authenticate their origin. No verified compatible upstream replacement was available locally. Review provenance or replace and retest both before relying on the deployment for sensitive data. The public demo retains this risk. The 500-candidate calculation limit and Scenario 12 PARTIAL status remain.
+
+## Drain and recovery
+
+~~~sh
+ph exec -T rabbitmq rabbitmqctl list_queues name messages_ready messages_unacknowledged consumers
+ph logs --tail 80 payment-worker card-worker ingestion-worker scoring-worker publication-worker
+ph stats --no-stream
+free -h
+df -h /
+# Example recovery after diagnosing a stopped consumer
+ph up -d --no-deps publication-worker
+ph ps -a
+~~~
+
+- Pause new reviewer campaigns and hub submissions, allow relays and consumers to finish, and sample queue depths twice. Check outstanding SQL jobs and campaign counts too. Empty broker queues do not imply drained rendering or reconciliation. Estimate drain seconds as `backlog / (completions_per_second - arrivals_per_second)`. If arrivals meet or exceed completions, reduce intake or add capacity on a larger host.
+- Investigate any dead letter, growing outbox age, expired leases without progress, readiness failure, rising swap, low disk or rising p95 and 5xx. These are operator checks, not configured alarms. Trace by correlation and aggregate IDs. Restore dependencies, restart affected workers, allow lease expiry and compare durable totals. Preserve failed payloads. No general automated DLQ redrive tool exists. Never blindly republish with new IDs.
+- For uncertain charges query the original reference, compare receipts and ledger, and leave conflicts for review. For marks resolve missing inputs and blocked versions before scheduling. Keep the last released edition available. Verify UTC synchronization with `timedatectl status`. Preserve volume data and credentials together. No tested off-host restore or automatic failover.
+- Card demand averages 5.21 downloads/s over 48 hours. Pre-generate and monitor pack reads, private object bandwidth and owner checks. Rendering throughput does not measure download concurrency. On result day scale stateless readers and session validation together, watching database connections and CPU. Keep time and ownership gates on every read. The 280.4/s local best leaves a 275.2/s gap to the first-hour average. The offline best was 273.8/s. Memory pressure on this VM makes additional replicas risky.
+
+## Monthly budget
+
+Illustrative USD planning assumptions for 730 hours, Linux on demand, no credits: EC2 at $0.023/h ≈ $16.79, 30 GB gp3 at $0.09/GB-month ≈ $2.70 and [one IPv4 address](https://aws.amazon.com/vpc/pricing/) at $0.005/h ≈ $3.65. Total about **$23/month** before taxes, traffic, snapshots, excess CPU credits or additional services. Compute and storage rates are estimates, not a Stockholm quote. Check the billing console, set budget alerts and confirm actual credit expiration. Under the [AWS free account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html) access ends after six months or credit exhaustion, whichever comes first. Credits are time-limited and do not guarantee continued hosting. Check plan status before evaluation and arrange continued access before expiry. Paid plans can incur charges beyond credits.

@@ -2,17 +2,29 @@
 
 Algohire Technologies full-stack assessment for a fictional state recruitment exam.
 
-**Step 9.** Local candidate journey through scheduled result release. See docs/solution.md for measured scenario results.
+**[Live HTTPS demo](https://parikshahub.13.53.46.203.sslip.io)** · **Walkthrough video URL — TODO before submission** (Drive or Loom, view access, at most three minutes).
+
+[Solution and evidence](docs/solution.md) · [OpenAPI](docs/openapi.yaml) · [Events and queues](docs/events.md) · [Operations and benchmarks](docs/operations.md)
+
+React/Vite calls four Express APIs through Nginx. Application owns identity and fees, exam owns seats and cards, evaluation owns scans and merit, and publication serves released editions. Each owns a PostgreSQL database. RabbitMQ connects independent workers through durable events. MinIO stores private images and PDFs. Payment uses a local gateway simulator without real money. Scanning decodes synthetic PNGs, without production OMR. Notification vendors, delivery and department callbacks are absent.
+
+**Evaluator access.** Request the deployed demo passwords for `candidate@example.test` and `reviewer@example.test` privately from the submitter via the assessment contact. Supply both separately from the public repository and video. Use separate browser profiles and synthetic data only. The shared reviewer can change demo state. Do not use local credentials on the live site or run benchmarks there.
+
+1. Register a fresh synthetic candidate for application, photo, submission and simulated payment. As reviewer run allocation, then as candidate check the seat and download the generated card. Check the QR online.
+2. Use the reviewer scan panel for interrupted uploads. For merit and publication use the **separate** 60-sheet fixture linked to the seeded candidate. Follow Step 9 below and check the released rank and explanation as that account. A newly registered applicant does not automatically acquire a scored sheet.
+3. Mandatory local runners are `docker compose run --rm scenario1`, `docker compose run --rm scenario2`, `docker compose run --rm scenario4`, `docker compose run --rm scenario7` and `docker compose run --rm scenario10`. Run individually after startup. Read the storage notes before 2 and 4. Test suites and worker commands appear under each module below. See [release load](#scenario-12-and-result-load) and [randomized payments](#seeded-payment-integration-tests).
 
 ## Local startup
 
-From the repository root with Docker and Compose v2 or newer running Linux containers, run
+Install Git and Docker with Compose v2 or newer running Linux containers. From the parent directory run
 
 ```sh
+git clone https://github.com/muskanmaurya/ParikshaHub.git
+cd ParikshaHub
 docker compose up --build -d
 ```
 
-Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for ten healthy containers, four running relays, the probe, payment, allocation, card, ingestion and scoring workers and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
+Allow time for first downloads, compilation and initialization. Check `docker compose ps -a` for healthy APIs and infrastructure, running relays and workers including publication-worker, and two successful one-shot jobs (db-init and bucket-init). Open [ParikshaHub](http://127.0.0.1:5173). No host npm installation or .env required.
 
 | Express service | Loopback port | Same-origin prefix | Database |
 |---|---|---|---|
@@ -30,7 +42,7 @@ Stop with `docker compose down`. Named volumes persist. Reuse the startup comman
 - apps/web contains React and Vite. Nginx serves the compiled page and proxies API requests.
 - services contains four independently started APIs, each with its own Prisma schema, generated client and PostgreSQL role. packages/shared provides HTTP lifecycle, validation, Pino logging, correlation and probe helpers.
 - infrastructure holds database and private bucket initialization plus proxy configuration. PostgreSQL, Redis, RabbitMQ with management and MinIO use the Compose network without host port mappings.
-- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. simulators contains the payment gateway. scenarios contains the Scenario 1 and 2 runners. Load testing is future work.
+- workers contains the shared process entry point. tests contains real PostgreSQL and RabbitMQ integration tests. simulators contains the payment gateway. scenarios contains the mandatory runners and the Scenario 12 orchestration script. load-tests exercises authenticated result reads.
 
 Defaults in .env.example are disposable local demo values. Override via ignored .env before first initialization. Use URL-safe values. Existing database and broker credentials do not rotate on restart. Never reuse these defaults in production or expose this stack publicly.
 
@@ -38,7 +50,7 @@ Defaults in .env.example are disposable local demo values. Override via ignored 
 
 Use Node 22.20 and npm 10. Run `npm ci`, `npm run generate`, `npm run typecheck` and `npm run build` in order. Root `npm run dev` runs Compose in the foreground. To edit the landing page alone use `npm run dev -w apps/web` on a free port. API proxying is configured in Compose.
 
-Each service deploys its own OutboxEvent and ProcessedEvent migration. Application records belong to application-service. Eligibility projections and allocations belong to exam-service. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
+Each service deploys its own OutboxEvent and ProcessedEvent migration. Application records belong to application-service. Eligibility projections, allocations and cards belong to exam-service. Evaluation owns scans and calculations. Publication owns imported result editions and schedules. For future changes use a disposable PostgreSQL development instance with shadow database privileges. Set DATABASE_URL for that service only. From its service directory run `npx --no-install prisma migrate dev --name describe_change`. Review and version the generated prisma/migrations directory with the schema. Rebuild Compose to generate clients and apply checked-in migrations using migrate deploy before listening. Never use db push.
 
 See [solution and scenario status](docs/solution.md) and [engineering guidance](AGENTS.md).
 
@@ -108,7 +120,7 @@ The reviewer UI identifies the account. Fault controls are API-only. Prefix the 
 | POST /admin/configure | Reviewer only. Before submission send {"email":"example@example.test","waiver":false,"mode":"timeout"} for a registered candidate |
 | GET /admin/status/:ref | Reviewer only. Gateway status, amount, debit count and call count |
 | POST /admin/deliver | Reviewer only. Send {"ref":"payment-reference","status":"SUCCESS","advance":0}, then repeat with advance 3600 |
-| POST /gateway/callback | Internal simulator HMAC over raw JSON. Browser credentials cannot authorize this endpoint |
+| POST /gateway/callback | Internal simulator HMAC over raw JSON. Excluded from the public proxy |
 
 Modes are success (default), failed, pending, timeout and conflict. Configure before initiating the fee. For pending send SUCCESS or FAILED after acceptance. For timeout, wait for UNKNOWN before sending SUCCESS twice. For conflict, send SUCCESS to produce a contradictory FAILED query. Stale PENDING and FAILED callbacks can be sent after success to verify terminal behavior. Advance is seconds on that operation only. No public clock controls or real gateway are involved.
 
@@ -248,6 +260,6 @@ From the repository root with the local stack running (PowerShell or Bash), run
 docker compose run --rm --no-deps -T -v "${PWD}/tests:/app/tests:ro" candidate-tests node --test tests/payment-sequences.test.mjs
 ```
 
-Local run passed 10/10 seeds (101–110, xorshift32) in 33.65 s. Each fresh synthetic application ran 20 actions. The 200 actions included 26 single requests, 30 concurrent request groups, 45 reads and 99 callbacks including 17 delayed successes. Four seeds began with a debit followed by a timeout. The existing candidate suite including Scenario 1 passed 9/9 in 14.17 s.
+Independent rerun passed 10/10 in 28.15 s with all 200 actions checked and no failures. Original local run passed 10/10 seeds (101–110, xorshift32) in 33.65 s. Each fresh synthetic application ran 20 actions. The 200 actions included 26 single requests, 30 concurrent request groups, 45 reads and 99 callbacks including 17 delayed successes. Four seeds began with a debit followed by a timeout. The existing candidate suite including Scenario 1 passed 9/9 in 14.17 s.
 
 After each settled action an independent model checks simulator status, the authenticated API and PostgreSQL for stable identity, at most one debit up to 50,000 paise, one ledger entry and one confirmation per successful payment, no regression on stale signals, and matching PAID status and eligibility event. Failures include seed, action index, history and assertion. Seeds reproduce action order, not thread scheduling. Delays use simulator time. Coverage ends at the eligibility outbox, before exam-service consumption. Synthetic records are retained.

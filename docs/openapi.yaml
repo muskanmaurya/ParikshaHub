@@ -1,0 +1,2464 @@
+openapi: 3.0.3
+info:
+  title: ParikshaHub portal API
+  version: 1.0.0
+  description: 'Same-origin Nginx routes. Reviewer means an administrator session. Send X-Portal: 1 on portal mutations
+    and evaluation review reads. HttpOnly, SameSite Strict session cookie, Secure on cloud. Use synthetic data only.
+    UUID ownership is checked server-side. Error bodies vary between JSON and plain text. Unlisted response fields may
+    occur. Retry writes only where replay semantics are stated.
+
+    Unsupported: department feeds and webhooks, selection, objections, refunds, notification delivery and offline attendance.
+    Internal service APIs and signed simulator callbacks are blocked at the public proxy.'
+servers:
+  - url: /api
+paths:
+  /application/health:
+    get:
+      summary: Public | Process liveness
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/E503'
+  /application/ready:
+    get:
+      summary: Public | Dependency probes
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+  /exam/health:
+    get:
+      summary: Public | Process liveness
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/E503'
+  /exam/ready:
+    get:
+      summary: Public | Dependency probes
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+  /evaluation/health:
+    get:
+      summary: Public | Process liveness
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/E503'
+  /evaluation/ready:
+    get:
+      summary: Public | Dependency probes
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+  /publication/health:
+    get:
+      summary: Public | Process liveness
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/E503'
+  /publication/ready:
+    get:
+      summary: Public | Dependency probes
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+        '503':
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+  /application/exam:
+    get:
+      summary: Public | Current deadlines
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Exam'
+        '404':
+          $ref: '#/components/responses/E404'
+        '503':
+          $ref: '#/components/responses/E503'
+  /application/login:
+    post:
+      summary: Public | login
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          headers:
+            Set-Cookie:
+              description: ph_session for eight hours
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+  /application/register:
+    post:
+      summary: Public | register
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+          headers:
+            Set-Cookie:
+              description: ph_session for eight hours
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '401':
+          $ref: '#/components/responses/E401'
+        '409':
+          $ref: '#/components/responses/E409'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+  /application/me:
+    get:
+      summary: Signed in | Session identity
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+  /application/logout:
+    post:
+      summary: Signed in | Revoke session
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+  /application/admin/demo-candidate:
+    get:
+      summary: Reviewer | Seed account identifier
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Id'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+  /application/admin/configure:
+    post:
+      summary: Reviewer | Set demo mode and waiver before submission
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Configure'
+  /application/admin/deliver:
+    post:
+      summary: Reviewer | Send simulator callback, advance measured in seconds
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Deliver'
+  /application/admin/status/{ref}:
+    get:
+      summary: Reviewer | Authoritative simulator observations
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Gateway'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: ref
+          required: true
+          schema:
+            type: string
+            format: uuid
+  /application/applications:
+    get:
+      summary: Candidate | Own profile, waiver and optional current application
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+    post:
+      summary: Candidate | One draft per exam, past birth date required
+      security:
+        - session: []
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Id'
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Details'
+  /application/applications/{id}:
+    put:
+      summary: Candidate | Replace own draft details
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Details'
+  /application/applications/{id}/photo:
+    put:
+      summary: Candidate | Replace draft photo, 1 MiB maximum
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+          image/png:
+            schema:
+              type: string
+              format: binary
+    get:
+      summary: Candidate | Own private photograph
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+  /application/applications/{id}/submit:
+    post:
+      summary: Candidate | Lock draft, duplicate submission conflicts
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+  /application/applications/{id}/pay:
+    post:
+      summary: Candidate | Reuses payment ID and reference per application
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  reference:
+                    type: string
+                    format: uuid
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+  /exam/verify/{token}:
+    get:
+      summary: Public | Current QR validity only
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Valid'
+        '503':
+          $ref: '#/components/responses/E503'
+        '404':
+          description: Invalid or obsolete
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Valid'
+      parameters:
+        - in: path
+          name: token
+          required: true
+          schema:
+            type: string
+            pattern: ^[A-Za-z0-9_-]{24}$
+  /exam/mine:
+    get:
+      summary: Signed in | Own active assignment or waiting state
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Allocation'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+  /exam/mine/card:
+    get:
+      summary: Signed in | Own card metadata or invalidation
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Card'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+        '202':
+          description: Awaiting card or job state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Card'
+  /exam/mine/card/download:
+    get:
+      summary: Signed in | Download current own PDF
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+        '202':
+          description: Awaiting card or job state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Card'
+        '410':
+          description: Revoked during lookup
+  /exam/admin/scan-fixtures:
+    post:
+      summary: Reviewer | Create synthetic run, merit requires 60
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunRef'
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Fixture'
+  /exam/admin/{exam}:
+    get:
+      summary: Reviewer | Eligibility, capacity and run history
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Summary'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+  /exam/admin/{exam}/cards:
+    get:
+      summary: Reviewer | Current generation progress
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+    post:
+      summary: Reviewer | Ensure demo campaign for active run
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+  /exam/admin/{exam}/centres/{code}:
+    put:
+      summary: Reviewer | Centre 1–450, scribes <= ground <= capacity
+      security:
+        - session: []
+      responses:
+        '204':
+          description: Completed
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: code
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 450
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Centre'
+  /exam/admin/{exam}/runs:
+    post:
+      summary: Reviewer | Trigger allocation, reuse request UUID on retry
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Request'
+  /exam/admin/{exam}/runs/{id}:
+    get:
+      summary: Reviewer | Allocation status
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+  /exam/admin/{exam}/runs/{id}/decisions:
+    get:
+      summary: Reviewer | Page after candidate UUID
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Decision'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: candidate
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: after
+          schema:
+            type: string
+            format: uuid
+        - in: query
+          name: unallocated
+          schema:
+            type: string
+            enum:
+              - '1'
+  /evaluation/review/plan:
+    post:
+      summary: Reviewer | Generate synthetic manifest and ordered base64 PNGs
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Images'
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Plan'
+  /evaluation/hubs/{hub}/batches/{batch}:
+    post:
+      summary: Hub | Open or replay identical manifest, hub-1 through hub-30, batch equals id
+      security:
+        - hubToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '422':
+          description: Roster order, sheet identity, shift, checksum or image invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Manifest'
+    get:
+      summary: Hub | Read durable checkpoints
+      security:
+        - hubToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Progress'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+  /evaluation/hubs/{hub}/batches/{batch}/{candidate}:
+    put:
+      summary: Hub | Upload PNG up to 256 KiB, same digest deduplicates
+      security:
+        - hubToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '422':
+          description: Roster order, sheet identity, shift, checksum or image invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: PNG required
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: candidate
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+  /evaluation/review/hubs/{hub}/batches/{batch}:
+    post:
+      summary: Reviewer | Open or replay identical manifest, hub-1 through hub-30, batch equals id
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '422':
+          description: Roster order, sheet identity, shift, checksum or image invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Manifest'
+    get:
+      summary: Reviewer | Read durable checkpoints
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Progress'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+  /evaluation/review/hubs/{hub}/batches/{batch}/{candidate}:
+    put:
+      summary: Reviewer | Upload PNG up to 256 KiB, same digest deduplicates
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Receipt'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '422':
+          description: Roster order, sheet identity, shift, checksum or image invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: PNG required
+      parameters:
+        - in: path
+          name: hub
+          required: true
+          schema:
+            type: string
+            pattern: ^hub-([1-9]|[12][0-9]|30)$
+        - in: path
+          name: batch
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: candidate
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          image/png:
+            schema:
+              type: string
+              format: binary
+  /evaluation/review/marks/{exam}:
+    get:
+      summary: Reviewer | Latest and effective calculations
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preview'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Portal'
+    post:
+      summary: Reviewer | Versioned key, reuse identical request UUID and body
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  version:
+                    type: integer
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '422':
+          description: Roster order, sheet identity, shift, checksum or image invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Keys'
+  /evaluation/review/marks/{exam}/{id}:
+    get:
+      summary: Reviewer | Calculation and private merit preview
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Calculation'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+  /evaluation/review/marks/{exam}/{id}/retry:
+    post:
+      summary: Reviewer | Retry eligible campaign
+      security:
+        - session: []
+      responses:
+        '202':
+          description: Accepted for processing
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+  /evaluation/explanation/{id}/{candidate}:
+    get:
+      summary: Reviewer | Demo explanation with matching ticket
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Explanation'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: path
+          name: candidate
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - in: header
+          name: X-Demo-Ticket
+          required: true
+          schema:
+            type: string
+  /publication/mine:
+    get:
+      summary: Signed in | Own released editions only, cents are hundredths of a mark
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Result'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+  /publication/admin/{exam}:
+    get:
+      summary: Reviewer | Imported editions and schedule state
+      security:
+        - session: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Edition'
+        '400':
+          $ref: '#/components/responses/E400'
+        '404':
+          $ref: '#/components/responses/E404'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '503':
+          $ref: '#/components/responses/E503'
+      parameters:
+        - in: path
+          name: exam
+          required: true
+          schema:
+            type: string
+  /publication/admin/{id}/schedule:
+    post:
+      summary: Reviewer | Schedule current complete edition at future UTC minute
+      security:
+        - session: []
+      responses:
+        '201':
+          description: Created
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/E400'
+        '409':
+          $ref: '#/components/responses/E409'
+        '401':
+          $ref: '#/components/responses/E401'
+        '403':
+          $ref: '#/components/responses/E403'
+        '413':
+          $ref: '#/components/responses/E413'
+        '503':
+          $ref: '#/components/responses/E503'
+        '200':
+          description: Identical schedule already exists
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Portal'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Schedule'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: ph_session
+    hubToken:
+      type: http
+      scheme: bearer
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+    Health:
+      type: object
+      properties:
+        service:
+          type: string
+        status:
+          type: string
+    Ready:
+      type: object
+      properties:
+        service:
+          type: string
+        ready:
+          type: boolean
+        checks:
+          type: object
+    Exam:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        opens:
+          type: string
+          format: date-time
+        closes:
+          type: string
+          format: date-time
+        payBy:
+          type: string
+          format: date-time
+    Credentials:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+      required:
+        - email
+        - password
+      additionalProperties: false
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        admin:
+          type: boolean
+    Id:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+    Empty:
+      type: object
+      additionalProperties: false
+    Details:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        birth:
+          type: string
+          format: date
+        ground:
+          type: boolean
+        scribe:
+          type: boolean
+        districts:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+            maximum: 30
+          minItems: 3
+          maxItems: 3
+          uniqueItems: true
+      required:
+        - name
+        - birth
+        - ground
+        - scribe
+        - districts
+      additionalProperties: false
+    Payment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+        amount:
+          type: integer
+    History:
+      type: object
+      properties:
+        transition:
+          type: string
+        at:
+          type: string
+          format: date-time
+    Application:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        stage:
+          type: string
+        districts:
+          type: array
+          items:
+            type: integer
+        submittedAt:
+          type: string
+          format: date-time
+          nullable: true
+        photo:
+          type: object
+          nullable: true
+        payment:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            reference:
+              type: string
+              format: uuid
+            outcome:
+              type: string
+            amount:
+              type: integer
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/History'
+    Account:
+      type: object
+      properties:
+        profile:
+          $ref: '#/components/schemas/Profile'
+        waiver:
+          type: boolean
+        application:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            stage:
+              type: string
+            districts:
+              type: array
+              items:
+                type: integer
+            submittedAt:
+              type: string
+              format: date-time
+              nullable: true
+            photo:
+              type: object
+              nullable: true
+            payment:
+              type: object
+              nullable: true
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                reference:
+                  type: string
+                  format: uuid
+                outcome:
+                  type: string
+                amount:
+                  type: integer
+            history:
+              type: array
+              items:
+                $ref: '#/components/schemas/History'
+    Configure:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        waiver:
+          type: boolean
+        mode:
+          type: string
+          enum:
+            - success
+            - pending
+            - timeout
+            - failed
+            - conflict
+      required:
+        - email
+        - waiver
+        - mode
+      additionalProperties: false
+    Deliver:
+      type: object
+      properties:
+        ref:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - SUCCESS
+            - FAILED
+            - PENDING
+        advance:
+          type: integer
+          minimum: 0
+          maximum: 86400
+      required:
+        - ref
+        - status
+        - advance
+      additionalProperties: false
+    Gateway:
+      type: object
+      properties:
+        ref:
+          type: string
+          format: uuid
+        status:
+          type: string
+        amount:
+          type: integer
+        charges:
+          type: integer
+        calls:
+          type: integer
+    Valid:
+      type: object
+      properties:
+        valid:
+          type: boolean
+    Allocation:
+      type: object
+      properties:
+        state:
+          type: string
+        centre:
+          type: integer
+        district:
+          type: integer
+        shift:
+          type: integer
+        seat:
+          type: integer
+        version:
+          type: integer
+    Card:
+      type: object
+      properties:
+        state:
+          type: string
+        version:
+          type: integer
+        sha256:
+          type: string
+        bytes:
+          type: integer
+    Fixture:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 2
+          maximum: 500
+        merit:
+          type: boolean
+        linkDemo:
+          type: boolean
+      required:
+        - count
+      additionalProperties: false
+    RunRef:
+      type: object
+      properties:
+        exam:
+          type: string
+        run:
+          type: string
+          format: uuid
+    Run:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        exam:
+          type: string
+        version:
+          type: integer
+        state:
+          type: string
+        allocated:
+          type: integer
+    Summary:
+      type: object
+      properties:
+        eligible:
+          type: integer
+        centres:
+          type: array
+          items:
+            type: object
+        capacity:
+          type: integer
+        usage:
+          type: array
+          items:
+            type: object
+        runs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Run'
+    Campaign:
+      type: object
+      nullable: true
+      properties:
+        run:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        state:
+          type: string
+        expected:
+          type: integer
+        queued:
+          type: integer
+        ready:
+          type: integer
+        failed:
+          type: integer
+    Centre:
+      type: object
+      properties:
+        capacity:
+          type: integer
+          minimum: 200
+          maximum: 1200
+        ground:
+          type: integer
+        scribes:
+          type: integer
+      required:
+        - capacity
+        - ground
+        - scribes
+      additionalProperties: false
+    Request:
+      type: object
+      properties:
+        request:
+          type: string
+          format: uuid
+      required:
+        - request
+      additionalProperties: false
+    Decision:
+      type: object
+      properties:
+        candidate:
+          type: string
+          format: uuid
+        application:
+          type: string
+          format: uuid
+        slot:
+          type: integer
+          nullable: true
+        seat:
+          type: integer
+          nullable: true
+        reason:
+          type: string
+    Plan:
+      type: object
+      properties:
+        exam:
+          type: string
+        run:
+          type: string
+          format: uuid
+        count:
+          type: integer
+          minimum: 2
+          maximum: 100
+      required:
+        - exam
+        - run
+        - count
+      additionalProperties: false
+    Sheet:
+      type: object
+      properties:
+        candidate:
+          type: string
+          format: uuid
+        shift:
+          type: integer
+          minimum: 1
+          maximum: 3
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+        - candidate
+        - shift
+        - digest
+      additionalProperties: false
+    Manifest:
+      type: object
+      properties:
+        exam:
+          type: string
+        run:
+          type: string
+          format: uuid
+        id:
+          type: string
+          format: uuid
+        sheets:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sheet'
+          minItems: 1
+          maxItems: 500
+      required:
+        - exam
+        - run
+        - id
+        - sheets
+      additionalProperties: false
+    Images:
+      type: object
+      properties:
+        manifest:
+          $ref: '#/components/schemas/Manifest'
+        images:
+          type: array
+          items:
+            type: string
+            format: byte
+    Receipt:
+      type: object
+      properties:
+        action:
+          type: string
+        accepted:
+          type: integer
+        total:
+          type: integer
+        sheet:
+          type: string
+          format: uuid
+    Progress:
+      type: object
+      properties:
+        total:
+          type: integer
+        accepted:
+          type: integer
+        completed:
+          type: string
+          format: date-time
+          nullable: true
+        received:
+          type: array
+          items:
+            type: string
+            format: uuid
+        ready:
+          type: integer
+        failed:
+          type: integer
+        review:
+          type: integer
+        duplicates:
+          type: integer
+        conflicts:
+          type: integer
+        rejected:
+          type: integer
+        resumes:
+          type: integer
+        interruptions:
+          type: integer
+    Fact:
+      type: object
+      properties:
+        candidate:
+          type: string
+          format: uuid
+        shift:
+          type: integer
+          minimum: 1
+          maximum: 3
+        birth:
+          type: string
+          format: date
+          nullable: true
+        attendance:
+          type: string
+          enum:
+            - PRESENT
+            - ABSENT
+            - UNKNOWN
+      required:
+        - candidate
+        - shift
+        - birth
+        - attendance
+      additionalProperties: false
+    Paper:
+      type: array
+      minItems: 150
+      maxItems: 150
+      items:
+        type: string
+        pattern: ^(-|[A-D]{1,4})$
+      description: Sorted distinct accepted letters per question or - to drop.
+    Keys:
+      type: object
+      properties:
+        run:
+          type: string
+          format: uuid
+        request:
+          type: string
+          format: uuid
+        base:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        final:
+          type: boolean
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/Paper'
+          minItems: 3
+          maxItems: 3
+        roster:
+          type: array
+          items:
+            $ref: '#/components/schemas/Fact'
+          maxItems: 500
+      required:
+        - run
+        - request
+        - base
+        - reason
+        - final
+        - keys
+      additionalProperties: false
+    Calculation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        state:
+          type: string
+        total:
+          type: integer
+        merit:
+          type: array
+          items:
+            type: object
+        done:
+          type: integer
+        reason:
+          type: string
+        formula:
+          type: string
+        final:
+          type: boolean
+        stats:
+          type: object
+          nullable: true
+        error:
+          type: string
+          nullable: true
+    Preview:
+      type: object
+      properties:
+        latest:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            version:
+              type: integer
+            state:
+              type: string
+            total:
+              type: integer
+            merit:
+              type: array
+              items:
+                type: object
+            done:
+              type: integer
+            reason:
+              type: string
+            formula:
+              type: string
+            final:
+              type: boolean
+            stats:
+              type: object
+              nullable: true
+            error:
+              type: string
+              nullable: true
+        active:
+          type: object
+          nullable: true
+          properties:
+            id:
+              type: string
+              format: uuid
+            version:
+              type: integer
+            state:
+              type: string
+            total:
+              type: integer
+            merit:
+              type: array
+              items:
+                type: object
+            done:
+              type: integer
+            reason:
+              type: string
+            formula:
+              type: string
+            final:
+              type: boolean
+            stats:
+              type: object
+              nullable: true
+            error:
+              type: string
+              nullable: true
+    Explanation:
+      type: object
+      properties:
+        reason:
+          type: string
+        from:
+          type: integer
+        to:
+          type: integer
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Change'
+        rawDelta:
+          type: number
+        normalizedDelta:
+          type: number
+    Result:
+      type: object
+      properties:
+        exam:
+          type: string
+        version:
+          type: integer
+        releaseAt:
+          type: string
+          format: date-time
+        cents:
+          type: integer
+        rank:
+          type: integer
+        explanation:
+          $ref: '#/components/schemas/Explanation'
+    Edition:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        total:
+          type: integer
+        releaseAt:
+          type: string
+          format: date-time
+        state:
+          type: string
+    Schedule:
+      type: object
+      properties:
+        releaseAt:
+          type: string
+          format: date-time
+      required:
+        - releaseAt
+      additionalProperties: false
+    Change:
+      type: object
+      properties:
+        question:
+          type: integer
+        before:
+          type: string
+        after:
+          type: string
+        response:
+          type: string
+        delta:
+          type: number
+    Profile:
+      type: object
+      nullable: true
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        birth:
+          type: string
+          format: date
+        ground:
+          type: boolean
+        scribe:
+          type: boolean
+  responses:
+    E400:
+      description: Invalid body, header or identifier
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E401:
+      description: Invalid credentials or expired session
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E403:
+      description: Role, token or portal header rejected
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E404:
+      description: Missing or inaccessible record
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E409:
+      description: State, deadline or identity conflict
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E413:
+      description: Body exceeds limit
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+    E503:
+      description: Dependency unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+        text/plain:
+          schema:
+            type: string
+  parameters:
+    Portal:
+      name: X-Portal
+      in: header
+      required: true
+      schema:
+        type: string
+        enum:
+          - '1'

@@ -1,6 +1,6 @@
 # Event transport
 
-Active subscriptions cover infrastructure probes, candidate fee reconciliation, eligibility and allocation. Department callbacks remain future work.
+Active subscriptions cover infrastructure probes, candidate fee reconciliation, eligibility, allocation, card campaigns, scan ingestion, scoring inputs and publication imports. Department callbacks remain future work.
 
 ## Contract
 
@@ -47,7 +47,7 @@ Transient failures use confirmed mandatory sends through RabbitMQ's default exch
 
 Default MAX_ATTEMPTS=4 includes the initial delivery. RETRY_MS=1000,5000,30000 selects fixed TTL queues, reusing the final delay if needed. Quorum retry queues use reject-publish overflow and at-least-once dead-letter forwarding back to the source queue. Main queues use the same protection for broker delivery-limit dead lettering. Broker redeliveries are separate from application attempts. Ensure old delay queues drain before retiring bindings. Permanent or exhausted messages are sent to .dead. Inspect restricted DLQ contents and logs, correct the cause, then replay via a confirmed send to the original consumer queue with the same event and correlation IDs and reset attempt count. Acknowledge the DLQ copy only after success. No automatic redrive.
 
-CONCURRENCY controls serial consumer slots, PREFETCH bounds buffered messages per slot (both default 1). priorityLane adds separate .urgent and .bulk queue and routing suffixes. Assign separate workers to reserve urgent capacity on RabbitMQ 4.1 quorum queues. Running jobs cannot be preempted. No domain priority workers run yet.
+CONCURRENCY controls serial consumer slots, PREFETCH bounds buffered messages per slot (both default 1). priorityLane adds separate .urgent and .bulk queue and routing suffixes. Assign separate workers to reserve urgent capacity on RabbitMQ 4.1 quorum queues. Running jobs cannot be preempted. The card worker uses database priority lanes instead of this optional broker configuration.
 
 ## Boundaries
 
@@ -110,8 +110,26 @@ The ingestion consumer records its inbox entry and activates STORED → QUEUED a
 
 scoring-worker now consumes ph.evaluation.scoring.v1. It verifies the original READY sheet and commits immutable recognition snapshot 1 and the inbox receipt before ack. Sheet identity also handles duplicate events with new IDs. Existing scans populate inputs only. A reviewer key command creates an exam-owned durable calculation job in evaluation_db. Completion atomically seals scores, statistics and ranks and enqueues two events on ph.events.
 
-Both evaluation.scoring.completed.v1 and evaluation.calculation.completed.v1 route to the durable quorum queue ph.publication.calculations.v1. The envelope producer is evaluation-service, schema version 1, aggregate exam and aggregate version calculation number. Payload contains exam, run, calculation UUID, keyVersion, formula, expected, scored, complete and final. No DOB, answers or marks are broadcast. A future publication consumer must deduplicate by event ID, check the latest authorized final revision and attendance closure, and retrieve the immutable snapshot by ID. Neither event authorizes release. Step 9 adds the publication consumer.
+Both evaluation.scoring.completed.v1 and evaluation.calculation.completed.v1 route to the durable quorum queue ph.publication.calculations.v1. The envelope producer is evaluation-service, schema version 1, aggregate exam and aggregate version calculation number. Payload contains exam, run, calculation UUID, keyVersion, formula, expected, scored, complete and final. No DOB, answers or marks are broadcast. The binding is evaluation.*.completed.v1. Neither event authorizes release. Attendance is a calculation input, not a separate closure event.
 
 ## Publication consumer
 
 publication-worker consumes ph.publication.calculations.v1. It ignores provisional and scoring-only notices. For final calculation completion it reads the authenticated immutable evaluation snapshot, verifies IDs, counts and rank uniqueness, then commits the publication inbox receipt, Edition and all Result rows together. Duplicates are harmless. A late event can populate history but cannot schedule a release. The existing evaluation outbox remains the replay source.
+
+## Routing notes and synthetic payload examples
+
+Use the envelope above with schemaVersion 1. Each example below is the payload only. Substitute fixture identifiers consistently. The routing key includes the suffix, the event type omits it. Candidate routes also omit the candidate prefix from the event type.
+
+~~~json
+{
+  "payment.succeeded": {"applicationId":"00000000-0000-4000-8000-000000000001","examId":"board-demo","stage":"PAID","paymentId":"00000000-0000-4000-8000-000000000002"},
+  "eligibility.confirmed": {"exam":"board-demo","application":"00000000-0000-4000-8000-000000000001","candidate":"00000000-0000-4000-8000-000000000003","stage":"PAID","preferences":[3,1,2],"ground":true,"scribe":false,"submitted":"2026-12-01T00:00:00.000Z","qualified":"2026-12-01T00:01:00.000Z"},
+  "exam.allocation.requested": {"exam":"board-demo","run":"00000000-0000-4000-8000-000000000004","version":1},
+  "scan.sheet.ready": {"sheet":"00000000-0000-4000-8000-000000000005","exam":"board-demo","run":"00000000-0000-4000-8000-000000000004","shift":1},
+  "evaluation.calculation.completed": {"exam":"board-demo","run":"00000000-0000-4000-8000-000000000004","calculation":"00000000-0000-4000-8000-000000000006","keyVersion":2,"formula":"population-z-v1","expected":60,"scored":60,"complete":true,"final":true}
+}
+~~~
+
+The allocation worker consumes both eligibility and allocation requests. The ingestion worker consumes stored sheets. Each durable consumer uses its own retry and dead-letter queues as described above. Queue order across retries and consumers is not a correctness guarantee. Rely on inbox identity, version checks and authoritative reads. Job leases in owner databases are distinct from broker delivery attempts. Scheduling and timed lookup do not emit a department event.
+
+**Signatures.** Only the internal gateway callback uses this verification protocol. Application-service computes HMAC-SHA256 over the original JSON bytes, decodes the hexadecimal X-Signature and compares equal-length buffers using timingSafeEqual. A valid signature alone does not establish settlement. Repeated receipts are possible. No department signing, delivery, verification endpoint or key exchange exists. A future department protocol would need an agreed key ID, signed raw body and timestamp, freshness checks, durable event deduplication and revision ordering before acknowledgment. There is no current department contract to verify.
