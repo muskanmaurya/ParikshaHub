@@ -239,3 +239,15 @@ curl -fsS "https://$HOST/api/publication/ready"
 ```
 
 Use Docker Compose v2.24.4 or newer. Wait for Caddy to obtain the certificate. Run init once. The private file and named volumes must persist. See [operations](docs/operations.md#ubuntu-cloud-demo) for sign-in, recovery and checks. Never copy local benchmark volumes.
+
+### Seeded payment integration tests
+
+From the repository root with the local stack running (PowerShell or Bash), run
+
+```sh
+docker compose run --rm --no-deps -T -v "${PWD}/tests:/app/tests:ro" candidate-tests node --test tests/payment-sequences.test.mjs
+```
+
+Local run passed 10/10 seeds (101–110, xorshift32) in 33.65 s. Each fresh synthetic application ran 20 actions. The 200 actions included 26 single requests, 30 concurrent request groups, 45 reads and 99 callbacks including 17 delayed successes. Four seeds began with a debit followed by a timeout. The existing candidate suite including Scenario 1 passed 9/9 in 14.17 s.
+
+After each settled action an independent model checks simulator status, the authenticated API and PostgreSQL for stable identity, at most one debit up to 50,000 paise, one ledger entry and one confirmation per successful payment, no regression on stale signals, and matching PAID status and eligibility event. Failures include seed, action index, history and assertion. Seeds reproduce action order, not thread scheduling. Delays use simulator time. Coverage ends at the eligibility outbox, before exam-service consumption. Synthetic records are retained.
